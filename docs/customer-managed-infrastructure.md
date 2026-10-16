@@ -218,16 +218,17 @@ namespace local regardless of ownership.
 Typed existing-Secret references cover every credential family:
 
 - `existing_n8n_core_secret_name`: the chart's core-Secret contract
-  (`N8N_ENCRYPTION_KEY`, `N8N_HOST`, `N8N_PORT`, `N8N_PROTOCOL`). When set,
-  the module creates no core Secret and generates no encryption key, and
-  `n8n_license_key_secret_ref` or `n8n_license_cert_secret_ref` becomes
-  required (the chart's core-Secret contract requires the license from a
-  separate Secret, not `n8n_license_key`).
+  (`N8N_ENCRYPTION_KEY` only; chart 2.0 no longer reads `N8N_HOST`,
+  `N8N_PORT`, or `N8N_PROTOCOL` from it). When set, the module creates no
+  core Secret and generates no encryption key, and `n8n_license_key_secret_ref`
+  or `n8n_license_cert_secret_ref` becomes required (the chart's core-Secret
+  contract requires the license from a separate Secret, not
+  `n8n_license_key`).
 - `n8n_license_key_secret_ref` or `n8n_license_cert_secret_ref`: the n8n
   Enterprise license (key or offline certificate), independent of the
   core-Secret decision. The two are mutually exclusive with each other and
   with `n8n_license_key`. `n8n_license_cert_secret_ref` renders through the
-  shared `config.extraEnv` list as an `N8N_LICENSE_CERT` `secretKeyRef`
+  shared `env.shared` map as an `N8N_LICENSE_CERT` `secretKeyRef`
   entry, not into the chart's `license.existingSecret` block - see [Offline
   license activation](../README.md#offline-license-activation) in the root
   README.
