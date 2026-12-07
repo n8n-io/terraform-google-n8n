@@ -13,6 +13,23 @@ this project adheres to the stability contract in
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
+- **Breaking:** the task runner auth token (`taskRunners.authToken`) now
+  reaches the chart through a dedicated, always-created
+  `kubernetes_secret_v1.n8n_task_runner_token` (key
+  `N8N_RUNNERS_AUTH_TOKEN`) referenced via `existingSecret`/
+  `existingSecretKey`. Chart 2.0 removed `taskRunners.authToken.value`
+  (`values.schema.json`), so the literal `random_password.task_runner_token`
+  value this module previously sent directly is no longer a valid chart
+  value; the token itself does not change. Ports terraform-aws-n8n#206/#223.
+
+### Fixed
+
+- `database.useExternal`, `redis.useExternal`, and `s3.storage.mode`
+  (all retired by chart 2.0, verified against the published
+  [`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0) tag)
+  are no longer sent to the chart; the module's rendered values now
+  actually render against `v2.0.0` (previously verified only against an
+  earlier, since-diverged snapshot of n8n-hosting `main`).
 
 ## [0.2.0] - 2026-10-31
 

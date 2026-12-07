@@ -10,9 +10,9 @@
 # right fragment (that is covered by the mocked plan-time `terraform test`
 # suite) and it is not a live Helm upgrade or a proof of runtime behavior.
 #
-# Chart 2.0 is the unreleased n8n-hosting `main` line (past the latest tag,
-# v1.16.0). It replaced the nine `extraEnv`/`extraEnvFrom` lists with one
-# flat `env.<component>` map per component (n8n-io/n8n-hosting#250),
+# Chart 2.0 shipped as the tagged n8n-hosting release v2.0.0. It replaced the
+# nine `extraEnv`/`extraEnvFrom` lists with one flat `env.<component>` map
+# per component (n8n-io/n8n-hosting#250),
 # rendered into per-component ConfigMaps that every container loads with
 # `envFrom`. Only `env`/`chartEnvOverrides` references (a value with
 # `secretKeyRef`/`configMapKeyRef`/etc.) and the chart's own Secret-sourced
@@ -63,9 +63,10 @@
 #   N8N_CHART_DIR=/path/to/n8n-hosting/charts/n8n tests/scripts/check-n8n-chart.sh
 #     renders that local chart checkout instead of pulling
 #     CHART_REPOSITORY/CHART_NAME:CHART_VERSION from the OCI registry. Chart
-#     2.0 is unreleased at the time this script targets it (the current
-#     state of n8n-hosting `main`, past the latest tag); point this at a
-#     local clone of that branch during development. The CHART_VERSION ==
+#     2.0.0 is the tagged release this script pins by default; point
+#     N8N_CHART_DIR at a local clone of n8n-hosting `main` (or a chart PR
+#     branch) to check an upcoming change before bumping the pin.
+#     The CHART_VERSION ==
 #     variables.tf guard below still runs either way; only the chart
 #     *source* changes.
 # Requires: helm (any version able to pull OCI charts) and python3 (used by

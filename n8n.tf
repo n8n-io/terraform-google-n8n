@@ -15,11 +15,31 @@ resource "random_id" "n8n_encryption_key" {
 # Generated once and stored in state. Used as the shared secret between the n8n
 # task broker (port 5679) and the runner sidecars on worker pods (main pods
 # carry no sidecar in queue mode since chart 1.12.0, n8n-hosting#179).
-# Only active when n8n_task_runners_enabled = true.
+# Only read when n8n_task_runners_enabled = true.
 
 resource "random_password" "task_runner_token" {
   length  = 32
   special = false
+}
+
+# Its own Secret rather than a key in kubernetes_secret.n8n: chart 2.0 removed
+# taskRunners.authToken.value (values.schema.json), so the token now reaches
+# the chart only through taskRunners.authToken.existingSecret, and
+# kubernetes_secret.n8n does not exist when existing_n8n_core_secret_name is
+# set (the caller owns the core Secret). Always created, independent of every
+# other Secret-ownership toggle: there is no secret-ref alternative for this
+# input.
+resource "kubernetes_secret_v1" "n8n_task_runner_token" {
+  metadata {
+    name      = "n8n-task-runner-token"
+    namespace = local.effective_namespace
+  }
+
+  data = {
+    N8N_RUNNERS_AUTH_TOKEN = random_password.task_runner_token.result
+  }
+
+  depends_on = [kubernetes_namespace.n8n]
 }
 
 # ── Namespace ─────────────────────────────────────────────────────────────────
@@ -772,8 +792,12 @@ resource "helm_release" "n8n" {
     # merged in only when set so the chart's inheritance stays the default.
     taskRunners = merge({
       enabled = var.n8n_task_runners_enabled
+      # Chart 2.0 removed taskRunners.authToken.value (values.schema.json);
+      # the token now reaches the chart only through existingSecret/
+      # existingSecretKey (kubernetes_secret_v1.n8n_task_runner_token above).
       authToken = {
-        value = random_password.task_runner_token.result
+        existingSecret    = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name
+        existingSecretKey = "N8N_RUNNERS_AUTH_TOKEN"
       }
       broker = {
         listenAddress = "0.0.0.0"
@@ -881,6 +905,7 @@ resource "helm_release" "n8n" {
     kubernetes_secret.n8n_redis_username,
     kubernetes_secret.n8n_redis_tls,
     kubernetes_secret_v1.n8n_ca_bundle,
+    kubernetes_secret_v1.n8n_task_runner_token,
     # The default worker's and every pool's ScaledObject reference this by
     # name; KEDA would only requeue until it exists, but creating it first
     # avoids a READY=False window on the first apply.

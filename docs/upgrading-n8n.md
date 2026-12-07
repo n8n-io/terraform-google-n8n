@@ -25,11 +25,11 @@ into.
 support with this release: there is no dual 1.x/2.x code path, and a chart
 pinned below `2.0.0` is no longer supported.
 
-Chart 2.0 is the current state of the n8n-hosting `main` branch, past the
-last tagged release (`v1.16.0`); it has not shipped a tagged release yet.
-This module's chart 2.0 support is verified against every chart-2.0-line
-change merged to `main` as of this writing, not only the env-maps change
-below:
+Chart 2.0 shipped as the tagged
+[`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
+release. This module's chart 2.0 support is verified directly against that
+tag (`N8N_CHART_DIR` pointed at a `v2.0.0` checkout) and folds in every
+chart-2.0-line change, not only the env-maps change below:
 [#180](https://github.com/n8n-io/n8n-hosting/pull/180) (native
 `imagePullSecrets`),
 [#241](https://github.com/n8n-io/n8n-hosting/pull/241) (workers and webhook
@@ -39,10 +39,13 @@ to the queue health endpoint),
 [#247](https://github.com/n8n-io/n8n-hosting/pull/247) (the chart fails the
 render on a retired values key instead of silently ignoring it), and
 [#250](https://github.com/n8n-io/n8n-hosting/pull/250) (env delivered as
-per-component maps, below). Re-read the chart's own
+per-component maps, below). `database.useExternal`, `redis.useExternal`,
+and `s3.storage.mode` are also retired as of `v2.0.0` and are not set by
+this module. n8n-hosting `main` has since moved past `v2.0.0`
+(`homeEmptyDir`, n8n-hosting#316, not surfaced by this module; appVersion
+bumps); re-read the chart's own
 [`UPGRADING.md`](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/UPGRADING.md)
-against the version you actually pin once `2.0.0` ships, in case anything
-changes before release.
+before picking up a newer chart pin.
 
 ### Environment variables move to per-component maps internally
 
@@ -82,6 +85,19 @@ port comes from `service.port`, and the public URLs come from `editor.url`/
 retired keys still renders without error; n8n simply stops reading them.
 You do not need to remove them, but you may once you confirm
 `editor.url`/`webhook.url` cover your public URLs.
+
+### Task runner token moves to its own Secret
+
+Chart 2.0 removed `taskRunners.authToken.value`
+(`values.schema.json`); the chart now reads the token only through
+`taskRunners.authToken.existingSecret`/`existingSecretKey`, or falls back to
+`N8N_RUNNERS_AUTH_TOKEN` in the core Secret. This module creates its own
+dedicated Secret, `n8n-task-runner-token` (key `N8N_RUNNERS_AUTH_TOKEN`),
+independent of `existing_n8n_core_secret_name` so the token keeps working
+even when the caller owns the core Secret. The token value does not change:
+`random_password.task_runner_token` stays in state. If anything outside this
+module previously read the token from a literal Helm value, repoint it at
+the `n8n-task-runner-token` Secret before you upgrade.
 
 ### Public URLs must be explicit
 

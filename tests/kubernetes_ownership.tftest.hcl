@@ -972,3 +972,39 @@ run "legacy_webhook_url_emitted_for_custom_chart_repository_default" {
     error_message = "A custom chart repository's default appVersion cannot be verified, so a null n8n_image_tag there must emit WEBHOOK_URL."
   }
 }
+
+# Chart 2.0 removed taskRunners.authToken.value (values.schema.json); the
+# token Secret is independent of every other Secret-ownership toggle, unlike
+# the (now-retired) literal that briefly rode inside the core Secret's values.
+run "task_runner_token_secret_is_independent_of_task_runners_toggle" {
+  command = plan
+
+  variables {
+    n8n_task_runners_enabled = false
+  }
+
+  assert {
+    condition     = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    error_message = "kubernetes_secret_v1.n8n_task_runner_token must always be created, regardless of n8n_task_runners_enabled: the chart only ever reads the token through taskRunners.authToken.existingSecret."
+  }
+
+  assert {
+    condition     = contains(keys(kubernetes_secret_v1.n8n_task_runner_token.data), "N8N_RUNNERS_AUTH_TOKEN")
+    error_message = "kubernetes_secret_v1.n8n_task_runner_token must carry N8N_RUNNERS_AUTH_TOKEN."
+  }
+}
+
+run "task_runner_token_secret_survives_caller_managed_core_secrets" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "existing-core-secrets"
+    n8n_license_key               = null
+    n8n_license_key_secret_ref    = { name = "caller-license", key = "key" }
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n) == 0 && kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    error_message = "The task runner token Secret must still be created when the caller owns the core Secret: it never depends on kubernetes_secret.n8n."
+  }
+}

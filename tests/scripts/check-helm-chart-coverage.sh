@@ -10,10 +10,11 @@
 # public OCI registry this module already uses by default.
 #
 # N8N_CHART_DIR=/path/to/n8n-hosting/charts/n8n: reads that local chart
-# checkout's values.yaml instead of pulling the pinned OCI chart. Chart 2.0
-# is unreleased at the time this script targets it (n8n-io/n8n-hosting#250);
-# point this at a local clone during development. The declared-version-vs-
-# variables.tf guard below still runs either way.
+# checkout's values.yaml instead of pulling the pinned OCI chart. v2.0.0 is
+# a tagged, published release (n8n-io/n8n-hosting#250); point this at a
+# local clone of `main` (or a release candidate) to check an upcoming chart
+# change ahead of a version bump. The declared-version-vs-variables.tf
+# guard below still runs either way.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

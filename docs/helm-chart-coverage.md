@@ -8,9 +8,10 @@ declared chart version disagrees with `variables.tf`'s `n8n_chart_version`
 default, or when the pinned chart's `values.yaml` has gained a top-level key
 this table never mentions.
 
-Chart 2.0 is the unreleased line on the n8n-hosting `main` branch (latest
-tag: `v1.16.0`; `n8n_chart_version` default: **2.0.0**, built from a local
-chart checkout via `N8N_CHART_DIR` until a tagged release exists). Besides
+Chart 2.0 shipped as a tagged stable release,
+[`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
+(`n8n_chart_version` default: **2.0.0**). Verified directly against that
+tag (`N8N_CHART_DIR` pointed at a `v2.0.0` checkout). Besides
 `imagePullSecrets` (below), it folds in: env delivered as per-component maps
 via `envFrom` instead of nine `extraEnv`/`extraEnvFrom` lists
 (n8n-io/n8n-hosting#250); `editor.url`/`webhook.url` as the chart-native
@@ -47,7 +48,7 @@ this module's own rendered values; none hit a retired key). See
 | `ingress` | Not surfaced (chart-level) | This module disables the chart's own Ingress and manages its own `kubernetes_ingress_v1.n8n` in `n8n.tf`, including the `/mcp` route the chart's Ingress would otherwise add |
 | `httpRoute` | Not surfaced | New top-level key in chart 2.0 (Gateway API `HTTPRoute`, an alternative to `ingress`); this module manages its own GKE Ingress/Gateway resources outside the chart, so it is left disabled |
 | `persistence` | Not surfaced | n8n's binary/execution data goes to Cloud SQL/GCS (`n8n_execution_data_storage_mode`), not a chart-managed PVC |
-| `homeEmptyDir` | Not surfaced | New top-level key in chart 2.0; for pods running under an assigned UID with no writable `/home/node` (e.g. OpenShift's restricted SCC), not a scenario this module's GKE nodes hit |
+| `homeEmptyDir` | Not surfaced | New top-level key, added to `main` after the `2.0.0` tag (n8n-hosting#316, not in the pinned `v2.0.0`); for pods running under an assigned UID with no writable `/home/node` (e.g. OpenShift's restricted SCC), not a scenario this module's GKE nodes hit |
 | `extraVolumes` | `n8n_extra_volumes` (merged with module-managed CA/credential-overwrite mounts) | |
 | `extraVolumeMounts` | `n8n_extra_volume_mounts` (merged) | |
 | `extraObjects` | Not surfaced | Arbitrary extra Kubernetes objects rendered through the Helm release (chart `1.15.0`, n8n-hosting#219); no caller need identified, and objects the module does not own would sit inside its Helm release lifecycle |
@@ -99,7 +100,7 @@ above.
 
 `N8N_CHART_DIR=/path/to/n8n-hosting/charts/n8n tests/scripts/check-helm-chart-coverage.sh`
 reads that local chart checkout's `values.yaml` instead of pulling the
-pinned OCI chart. Chart 2.0 is unreleased at the time this file targets it
-(it is the current state of n8n-hosting `main`, past the latest tag);
-use this during development against a local clone of that branch.
+pinned OCI chart. Use this to check an unreleased chart change (a local
+clone of `main`, or a release candidate) ahead of a version bump; `v2.0.0`
+itself is a tagged, published release.
 The declared-version-vs-`variables.tf` guard still runs either way.
