@@ -1112,16 +1112,65 @@ run "image_tag_accepts_concrete_version" {
   # unknown at plan time under the mock provider (it depends on
   # kubernetes_namespace, which is "(known after apply)"), so the merge()
   # wiring of image.tag into the Helm values cannot be verified here.
-  # To verify end-to-end: run `terraform plan` from examples/small/ with
-  # n8n_image_tag = "2.27.4" and confirm `image.tag` appears in the
-  # helm_release.n8n plan output.
+  # 3.4.1, not an n8n 2.x tag: the default chart (2.0.0) needs n8n 3.x (see
+  # the image_tag_n8n_* precondition tests below). To verify end-to-end: run
+  # `terraform plan` from examples/small/ with n8n_image_tag = "3.4.1" and
+  # confirm `image.tag` appears in the helm_release.n8n plan output.
   variables {
-    n8n_image_tag = "2.27.4"
+    n8n_image_tag = "3.4.1"
   }
 
   assert {
-    condition     = var.n8n_image_tag == "2.27.4"
+    condition     = var.n8n_image_tag == "3.4.1"
     error_message = "n8n_image_tag should accept a concrete version string."
+  }
+}
+
+# ── n8n_image_tag / chart-2.x pairing precondition (helm_release.n8n) ─────────
+# A real Terraform precondition, so a mocked `plan` does exercise it (see the
+# worker_pools precondition tests above/below for the same pattern). Values
+# wiring itself is unknown at plan time under the mock provider.
+
+run "image_tag_null_on_default_chart_plans_cleanly" {
+  command = plan
+
+  # Covered implicitly by every other default-variables test in this suite
+  # (n8n_image_tag is null by default), asserted explicitly here next to the
+  # paired precondition tests: a null tag never reads as a version, so the
+  # chart-pairing precondition can never fail on it.
+  assert {
+    condition     = local.n8n_image_version_core == null
+    error_message = "A null n8n_image_tag should never read as a version."
+  }
+}
+
+run "image_tag_n8n_2x_on_default_chart_fails_precondition" {
+  command = plan
+
+  # The default chart (2.0.0, major 2) needs n8n 3.x; a 2.x tag must fail
+  # helm_release.n8n's precondition instead of planning cleanly against a
+  # main that would stop at startup with a missing runner token.
+  variables {
+    n8n_image_tag = "2.41.4"
+  }
+
+  expect_failures = [helm_release.n8n]
+}
+
+run "image_tag_n8n_2x_on_chart_major_1_plans_cleanly" {
+  command = plan
+
+  # A chart major below 2 (e.g. examples/worker-pools' preview build) expects
+  # n8n 2.x like every other chart 1.x release, so the precondition is
+  # exempt regardless of n8n_image_tag.
+  variables {
+    n8n_chart_version = "1.16.0"
+    n8n_image_tag     = "2.41.4"
+  }
+
+  assert {
+    condition     = var.n8n_image_tag == "2.41.4"
+    error_message = "An n8n 2.x tag should plan cleanly against a chart major below 2."
   }
 }
 

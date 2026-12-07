@@ -275,7 +275,7 @@ run "custom_image_without_matching_task_runner_tag_triggers_check_warning" {
 
   variables {
     n8n_image_repository = "us-docker.pkg.dev/test-project/n8n/n8n"
-    n8n_image_tag        = "2.27.4-mypackages"
+    n8n_image_tag        = "3.4.1-mypackages"
   }
 
   expect_failures = [check.custom_image_tag_requires_task_runner_tag]
@@ -984,7 +984,11 @@ run "execution_data_storage_mode_s3_with_old_image_tag_triggers_check_warning" {
 
   variables {
     n8n_execution_data_storage_mode = "s3"
-    n8n_image_tag                   = "2.26.0"
+    # Chart major 1: this test needs an n8n version below 2.27, which would
+    # otherwise also trip the chart-2.x/n8n-3.x pairing precondition
+    # (n8n.tf) on the default chart 2.0.0.
+    n8n_chart_version = "1.16.0"
+    n8n_image_tag     = "2.26.0"
   }
 
   expect_failures = [check.execution_data_s3_requires_n8n_2_27]
@@ -995,7 +999,7 @@ run "execution_data_storage_mode_s3_with_new_image_tag_plans_cleanly" {
 
   variables {
     n8n_execution_data_storage_mode = "s3"
-    n8n_image_tag                   = "2.27.4"
+    n8n_image_tag                   = "3.4.1"
   }
 
   assert {

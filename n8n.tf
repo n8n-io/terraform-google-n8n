@@ -923,6 +923,28 @@ resource "helm_release" "n8n" {
       condition     = length(var.n8n_worker_pools) > 0 ? local.n8n_chart_renders_worker_pools : true
       error_message = local.n8n_worker_pools_chart_error
     }
+
+    # Chart major 2 or higher needs n8n 3.x: chart 2.0.0 sets
+    # N8N_RUNNERS_MODE=external on main, gives main no runner token, and no
+    # longer sets OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS, the n8n 3.x setup.
+    # An n8n 2.x main then starts a task runner anyway and stops with a
+    # missing-auth-token error, so the release never becomes ready. Gated
+    # on local.n8n_chart_version_parts (not unconditional) because
+    # examples/worker-pools still pins a chart 1.x worker-pools preview
+    # build (see worker-pools.tf), which expects n8n 2.x like every other
+    # chart 1.x release. Only a readable version is checked
+    # (local.n8n_image_version_core: n8n_image_tag, or the runner tag only
+    # for a custom image whose own tag carries no version); a null
+    # n8n_image_tag is never checked, because the chart's own appVersion
+    # applies, and a tag with no version cannot be judged.
+    precondition {
+      condition = (
+        tonumber(local.n8n_chart_version_parts[0]) < 2 ||
+        local.n8n_image_version_core == null ||
+        tonumber(local.n8n_image_version_core[0]) >= 3
+      )
+      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. See docs/upgrading-n8n.md#moving-from-chart-1x-to-20."
+    }
   }
 
   depends_on = [

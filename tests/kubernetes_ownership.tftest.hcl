@@ -783,7 +783,12 @@ run "legacy_webhook_url_omitted_from_2_30_0" {
   command = plan
 
   variables {
-    n8n_image_tag = "2.30.0"
+    # Chart major 1: these tests are about parsing an old n8n version from
+    # the tag, not about the chart-2.x/n8n-3.x pairing precondition
+    # (n8n.tf), which a sub-3.0 tag would otherwise trip on the default
+    # chart 2.0.0.
+    n8n_chart_version = "1.16.0"
+    n8n_image_tag     = "2.30.0"
   }
 
   assert {
@@ -796,8 +801,10 @@ run "legacy_webhook_url_emitted_before_2_30_0" {
   command = plan
 
   variables {
-    n8n_image_tag   = "2.29.8"
-    n8n_webhook_url = "https://hooks.example.com"
+    # See the chart-major-1 comment above.
+    n8n_chart_version = "1.16.0"
+    n8n_image_tag     = "2.29.8"
+    n8n_webhook_url   = "https://hooks.example.com"
   }
 
   assert {
@@ -817,7 +824,9 @@ run "legacy_webhook_url_emitted_for_n8n_1_x" {
   # n8n 1.x is unsupported, but a minor above 30 on major 1 must still not
   # read as 2.30.0 or newer: the comparison checks the major first.
   variables {
-    n8n_image_tag = "1.123.4"
+    # See the chart-major-1 comment above.
+    n8n_chart_version = "1.16.0"
+    n8n_image_tag     = "1.123.4"
   }
 
   assert {
@@ -846,6 +855,8 @@ run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
   command = plan
 
   variables {
+    # See the chart-major-1 comment above.
+    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "mypackages"
     n8n_task_runner_image_tag = "2.27.4"
@@ -863,6 +874,8 @@ run "legacy_webhook_url_ignores_tag_without_a_numeric_patch" {
   command = plan
 
   variables {
+    # See the chart-major-1 comment above.
+    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "2.30.mypackages"
     n8n_task_runner_image_tag = "2.27.4"
@@ -878,6 +891,8 @@ run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
   command = plan
 
   variables {
+    # See the chart-major-1 comment above.
+    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "mypackages"
     n8n_task_runner_image_tag = "2.41.4"
