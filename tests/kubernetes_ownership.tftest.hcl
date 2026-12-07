@@ -233,9 +233,9 @@ run "license_cert_secret_ref_creates_no_managed_secret" {
 
   assert {
     condition = (
-      local.n8n_license_cert_env[0].name == "N8N_LICENSE_CERT" &&
-      local.n8n_license_cert_env[0].valueFrom.secretKeyRef.name == "platform-n8n-license-cert" &&
-      local.n8n_license_cert_env[0].valueFrom.secretKeyRef.key == "cert"
+      contains(keys(local.n8n_license_cert_env), "N8N_LICENSE_CERT") &&
+      local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.name == "platform-n8n-license-cert" &&
+      local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.key == "cert"
     )
     error_message = "local.n8n_license_cert_env's single entry must be N8N_LICENSE_CERT sourced from n8n_license_cert_secret_ref via secretKeyRef."
   }
@@ -378,7 +378,7 @@ run "accepts_dotted_license_cert_secret_ref_name" {
   }
 
   assert {
-    condition     = local.n8n_license_cert_env[0].valueFrom.secretKeyRef.name == "n8n.license-cert" && local.n8n_license_cert_env[0].valueFrom.secretKeyRef.key == "tls.cert"
+    condition     = local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.name == "n8n.license-cert" && local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.key == "tls.cert"
     error_message = "A valid dotted Secret name and key must pass validation and render as-is."
   }
 }

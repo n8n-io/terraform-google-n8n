@@ -229,7 +229,6 @@ webhookProcessor:
   disableProductionWebhooksOnMainProcess: true
 database:
   type: postgresdb
-  useExternal: true
   host: synthetic-postgres.internal
   port: 5432
   database: n8n
@@ -240,7 +239,6 @@ database:
     key: password
 redis:
   enabled: true
-  useExternal: true
   host: synthetic-redis.internal
   port: 6379
   tls: false
@@ -278,7 +276,6 @@ s3:
       name: synthetic-s3-secret
       key: accessSecret
   storage:
-    mode: s3
     forcePathStyle: true
 podLabels:
   goog-partner-solution: isol_synthetic_partner_urn
@@ -409,7 +406,7 @@ config:
       value: debug
 EOF
 assert_render_fails_with "$WORKDIR/fixture-retired-extraenv.yaml" \
-  "config.extraEnv is no longer read. Set these variables in env.shared" \
+  "config.extraEnv is no longer a chart value. Set its variables in env.shared" \
   "config.extraEnv"
 
 cat >"$WORKDIR/fixture-retired-host.yaml" <<'EOF'
@@ -418,7 +415,7 @@ secretRefs:
     N8N_HOST: n8n.example.test
 EOF
 assert_render_fails_with "$WORKDIR/fixture-retired-host.yaml" \
-  "secretRefs.env.N8N_HOST is no longer read" \
+  "secretRefs.env.N8N_HOST is no longer a chart value. Remove it from secretRefs.env" \
   "secretRefs.env.N8N_HOST"
 
 cat >"$WORKDIR/fixture-retired-timeout.yaml" <<'EOF'
@@ -426,7 +423,7 @@ webhook:
   timeout: 120
 EOF
 assert_render_fails_with "$WORKDIR/fixture-retired-timeout.yaml" \
-  "webhook.timeout has no effect" \
+  "webhook.timeout is no longer a chart value. Remove it; nothing replaces it" \
   "webhook.timeout"
 
 # queueMode.workerConcurrency and executions.concurrency.productionLimit both
@@ -441,7 +438,7 @@ executions:
     productionLimit: 10
 EOF
 assert_render_fails_with "$WORKDIR/fixture-concurrency-conflict.yaml" \
-  "queueMode.workerConcurrency and executions.concurrency.productionLimit both set" \
+  "executions.concurrency.productionLimit is no longer a chart value. Set N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker in queue mode" \
   "queueMode.workerConcurrency + executions.concurrency.productionLimit conflict"
 
 # ── Single-main topology (task 3.1/3.3) ─────────────────────────────────────
@@ -470,7 +467,6 @@ webhookProcessor:
   disableProductionWebhooksOnMainProcess: true
 database:
   type: postgresdb
-  useExternal: true
   host: synthetic-postgres.internal
   port: 5432
   database: n8n
@@ -481,7 +477,6 @@ database:
     key: password
 redis:
   enabled: true
-  useExternal: true
   host: synthetic-redis.internal
   port: 6379
   tls: false
@@ -514,7 +509,6 @@ s3:
       name: synthetic-s3-secret
       key: accessSecret
   storage:
-    mode: s3
     forcePathStyle: true
 EOF
 
@@ -701,7 +695,6 @@ webhookProcessor:
   disableProductionWebhooksOnMainProcess: true
 database:
   type: postgresdb
-  useExternal: true
   host: synthetic-postgres.internal
   port: 5432
   database: n8n
@@ -712,7 +705,6 @@ database:
     key: password
 redis:
   enabled: true
-  useExternal: true
   host: synthetic-redis.internal
   port: 6379
   tls: false
@@ -745,7 +737,6 @@ s3:
       name: synthetic-s3-secret
       key: accessSecret
   storage:
-    mode: s3
     forcePathStyle: true
 EOF
 
@@ -821,7 +812,6 @@ webhookProcessor:
   disableProductionWebhooksOnMainProcess: true
 database:
   type: postgresdb
-  useExternal: true
   host: synthetic-postgres.internal
   port: 5432
   database: n8n
@@ -832,7 +822,6 @@ database:
     key: password
 redis:
   enabled: true
-  useExternal: true
   host: synthetic-redis.internal
   port: 6379
   tls: false
@@ -893,7 +882,6 @@ s3:
       name: synthetic-s3-secret
       key: accessSecret
   storage:
-    mode: s3
     forcePathStyle: true
 EOF
 
@@ -1050,7 +1038,6 @@ webhookProcessor:
   disableProductionWebhooksOnMainProcess: true
 database:
   type: postgresdb
-  useExternal: true
   host: synthetic-postgres.internal
   port: 5432
   database: n8n
@@ -1061,7 +1048,6 @@ database:
     key: password
 redis:
   enabled: true
-  useExternal: true
   host: synthetic-redis.internal
   port: 6379
   tls: false
@@ -1094,7 +1080,6 @@ s3:
       name: synthetic-s3-secret
       key: accessSecret
   storage:
-    mode: s3
     forcePathStyle: true
 EOF
 

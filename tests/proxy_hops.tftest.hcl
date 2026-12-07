@@ -37,7 +37,7 @@ run "proxy_hops_zero_renders_zero" {
   }
 
   assert {
-    condition     = length(local.n8n_proxy_hops_env) == 1 && local.n8n_proxy_hops_env[0].value == "0"
+    condition     = length(local.n8n_proxy_hops_env) == 1 && try(local.n8n_proxy_hops_env["N8N_PROXY_HOPS"], null) == "0"
     error_message = "n8n_proxy_hops = 0 must be accepted and render N8N_PROXY_HOPS=0."
   }
 }
@@ -50,7 +50,7 @@ run "proxy_hops_accepts_in_range_value" {
   }
 
   assert {
-    condition     = length(local.n8n_proxy_hops_env) == 1 && local.n8n_proxy_hops_env[0].name == "N8N_PROXY_HOPS" && local.n8n_proxy_hops_env[0].value == "2"
+    condition     = length(local.n8n_proxy_hops_env) == 1 && try(local.n8n_proxy_hops_env["N8N_PROXY_HOPS"], null) == "2"
     error_message = "n8n_proxy_hops = 2 must render N8N_PROXY_HOPS=2."
   }
 }
@@ -63,7 +63,7 @@ run "proxy_hops_accepts_long_chain" {
   }
 
   assert {
-    condition     = length(local.n8n_proxy_hops_env) == 1 && local.n8n_proxy_hops_env[0].value == "12"
+    condition     = length(local.n8n_proxy_hops_env) == 1 && try(local.n8n_proxy_hops_env["N8N_PROXY_HOPS"], null) == "12"
     error_message = "There is no upper bound beyond a whole number of 0 or more."
   }
 }

@@ -45,8 +45,9 @@ this module's own rendered values; none hit a retired key). See
 | `replicaCount` | Derived (`local.n8n_effective_main_replica_count`) | Always set explicitly, alongside `multiMain.replicas`, so an upstream chart default change cannot silently change single-main replica count unnoticed (set since the 0.4.0 topology work) |
 | `service` | `n8n_main_service_annotations`-equivalent wiring (BackendConfig) | |
 | `ingress` | Not surfaced (chart-level) | This module disables the chart's own Ingress and manages its own `kubernetes_ingress_v1.n8n` in `n8n.tf`, including the `/mcp` route the chart's Ingress would otherwise add |
+| `httpRoute` | Not surfaced | New top-level key in chart 2.0 (Gateway API `HTTPRoute`, an alternative to `ingress`); this module manages its own GKE Ingress/Gateway resources outside the chart, so it is left disabled |
 | `persistence` | Not surfaced | n8n's binary/execution data goes to Cloud SQL/GCS (`n8n_execution_data_storage_mode`), not a chart-managed PVC |
-| `extraObjects` | Not surfaced | New top-level key in chart 2.0 (arbitrary extra manifests rendered alongside the release); no caller need identified |
+| `homeEmptyDir` | Not surfaced | New top-level key in chart 2.0; for pods running under an assigned UID with no writable `/home/node` (e.g. OpenShift's restricted SCC), not a scenario this module's GKE nodes hit |
 | `extraVolumes` | `n8n_extra_volumes` (merged with module-managed CA/credential-overwrite mounts) | |
 | `extraVolumeMounts` | `n8n_extra_volume_mounts` (merged) | |
 | `extraObjects` | Not surfaced | Arbitrary extra Kubernetes objects rendered through the Helm release (chart `1.15.0`, n8n-hosting#219); no caller need identified, and objects the module does not own would sit inside its Helm release lifecycle |
@@ -56,6 +57,7 @@ this module's own rendered values; none hit a retired key). See
 | `dnsConfig` | `n8n_dns_config` | |
 | `hostAliases` | Not surfaced | No caller need identified; present since chart 1.16.0 (n8n-hosting#167) |
 | `resources` | `n8n_main_*`/`n8n_worker_*`/`n8n_webhook_*` CPU/memory request/limit inputs | |
+| `enableServiceLinks` | Not surfaced (chart default retained, `false`) | New top-level key; n8n reads none of the `<SERVICE>_SERVICE_HOST`/`_PORT` variables Kubernetes would otherwise inject, so the chart's own default is kept |
 | `nodeSelector` | Not surfaced | No caller need identified; node placement is via the module-managed node pool |
 | `tolerations` | Not surfaced | Same as `nodeSelector` |
 | `affinity` | Derived (`multiMain.antiAffinity`) only | No general pod affinity/anti-affinity escape hatch |

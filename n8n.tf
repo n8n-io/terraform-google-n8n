@@ -278,8 +278,7 @@ resource "helm_release" "n8n" {
     # its ConfigMap as DB_POSTGRESDB_SSL_CA, so a Helm rollback restores the
     # previous CA and a CA change rolls the pods.
     database = merge({
-      type        = "postgresdb"
-      useExternal = true
+      type = "postgresdb"
       # Module-managed Cloud SQL (private IP over PSA) when create_postgres_instance = true,
       # otherwise the caller-supplied n8n_database_host (external DB or in-cluster pooler).
       host     = local.effective_postgres_host
@@ -308,14 +307,13 @@ resource "helm_release" "n8n" {
     # coalesces to "bull") watching the same lists n8n writes to. Re-verify
     # these guards when bumping n8n_chart_version's default.
     redis = merge({
-      enabled     = true
-      useExternal = true
-      host        = local.effective_redis_host
-      port        = local.effective_redis_port
-      tls         = local.effective_redis_tls_enabled
-      username    = local.effective_redis_username != null ? local.effective_redis_username : ""
-      timeout     = var.n8n_redis_timeout_threshold_ms
-      prefix      = var.redis_key_prefix != null ? var.redis_key_prefix : ""
+      enabled  = true
+      host     = local.effective_redis_host
+      port     = local.effective_redis_port
+      tls      = local.effective_redis_tls_enabled
+      username = local.effective_redis_username != null ? local.effective_redis_username : ""
+      timeout  = var.n8n_redis_timeout_threshold_ms
+      prefix   = var.redis_key_prefix != null ? var.redis_key_prefix : ""
       }, local.effective_redis_password_secret_name != null ? {
       passwordSecret = {
         name = local.effective_redis_password_secret_name
@@ -387,9 +385,11 @@ resource "helm_release" "n8n" {
       }
       # No availableModes: chart 1.14.0 dropped it (n8n-io/n8n-hosting#185),
       # and n8n 2.0 and later, the only releases this module supports, ignore
-      # N8N_AVAILABLE_BINARY_DATA_MODES.
+      # N8N_AVAILABLE_BINARY_DATA_MODES. storage.mode was retired after the
+      # 2.0 PR merged (s3.enabled alone now sets the binary data mode); the
+      # non-S3 override lives at chartEnvOverrides.shared.N8N_DEFAULT_BINARY_DATA_MODE,
+      # which this module never sets.
       storage = {
-        mode           = "s3"
         forcePathStyle = true
       }
     }
