@@ -283,12 +283,12 @@ run "custom_image_without_matching_task_runner_tag_triggers_check_warning" {
 
 # ── Task runner execution timeout (section 12) ────────────────────────────────
 
-run "task_runner_timeout_defaults_to_300" {
+run "task_runner_timeout_defaults_to_null" {
   command = plan
 
   assert {
-    condition     = var.n8n_task_runner_timeout == 300
-    error_message = "n8n_task_runner_timeout should default to 300 seconds."
+    condition     = var.n8n_task_runner_timeout == null
+    error_message = "n8n_task_runner_timeout should default to null, so n8n's own default (60s on n8n 3.x) applies."
   }
 }
 

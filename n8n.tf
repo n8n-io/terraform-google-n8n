@@ -229,15 +229,21 @@ resource "kubernetes_secret" "n8n_s3" {
 # ── Helm release ──────────────────────────────────────────────────────────────
 
 resource "helm_release" "n8n" {
-  name            = "n8n"
-  repository      = var.n8n_chart_repository
-  chart           = "n8n"
-  version         = var.n8n_chart_version
-  namespace       = local.effective_namespace
-  wait            = true
-  timeout         = var.n8n_helm_timeout
-  atomic          = true
-  cleanup_on_fail = true
+  name       = "n8n"
+  repository = var.n8n_chart_repository
+  chart      = "n8n"
+  version    = var.n8n_chart_version
+  namespace  = local.effective_namespace
+  wait       = true
+  timeout    = var.n8n_helm_timeout
+  # n8n_helm_atomic defaults to false: an automatic rollback restores the
+  # previous Kubernetes objects but never the database, so once a newer n8n
+  # has migrated it, rolling back can start the older n8n against a schema
+  # it cannot run on (see docs/upgrading-n8n.md#rolling-back).
+  # cleanup_on_fail stays false regardless: run before a rollback, it would
+  # delete objects the rolled-back release's Deployments still reference.
+  atomic          = var.n8n_helm_atomic
+  cleanup_on_fail = false
 
   values = [yamlencode(merge({
     # Ownership-neutral (D7): a direct n8n_license_key wraps into the
@@ -539,12 +545,14 @@ resource "helm_release" "n8n" {
     }
 
     executions = {
-      timeout     = var.n8n_execution_timeout
-      timeoutMax  = var.n8n_execution_timeout_max
-      concurrency = { productionLimit = var.n8n_execution_concurrency_limit }
-      data        = local.n8n_executions_data
+      timeout    = var.n8n_execution_timeout
+      timeoutMax = var.n8n_execution_timeout_max
+      # concurrency.productionLimit is gone from the chart's values.schema.json
+      # since 2.0.0: N8N_CONCURRENCY_PRODUCTION_LIMIT is emitted as a literal
+      # in env.worker instead (below), reaching workers only.
+      data = local.n8n_executions_data
       pruning = {
-        enabled            = true
+        enabled            = var.n8n_pruning_enabled
         maxAge             = var.n8n_pruning_max_age
         maxCount           = var.n8n_pruning_max_count
         hardDeleteBuffer   = 1
@@ -597,7 +605,13 @@ resource "helm_release" "n8n" {
         local.n8n_legacy_webhook_url_env,
         {
           N8N_RUNNERS_TASK_REQUEST_TIMEOUT = tostring(var.n8n_task_runner_request_timeout)
-          N8N_RUNNERS_TASK_TIMEOUT         = tostring(var.n8n_task_runner_timeout)
+        },
+        # N8N_RUNNERS_TASK_TIMEOUT: null omits it so n8n's own default
+        # applies (60s on n8n 3.x); set, it also reaches the task-runner
+        # sidecar directly via env.taskRunner above (the runner applies the
+        # limit too, and env.shared does not reach it).
+        var.n8n_task_runner_timeout == null ? {} : { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) },
+        {
           # Keeps Memorystore from dropping idle Redis subscriber connections under sustained load.
           # Without this, Bull detects dropped connections, emits queue errors, and pods crash.
           QUEUE_BULL_REDIS_KEEP_ALIVE = "true"
@@ -739,7 +753,16 @@ resource "helm_release" "n8n" {
       # Worker-only tuning, merged over env.shared by the chart
       # (decisions/0012-env-as-per-component-maps.md): a worker-specific
       # value here wins over the same name in env.shared above.
-      worker = local.n8n_worker_extra_env_map
+      # N8N_CONCURRENCY_PRODUCTION_LIMIT: chart 2.0 removed
+      # executions.concurrency.productionLimit, so this reaches workers
+      # only, as a literal, emitted only while not -1 (n8n's own default).
+      worker = merge(
+        local.n8n_worker_extra_env_map,
+        var.n8n_execution_concurrency_limit != -1 ? { N8N_CONCURRENCY_PRODUCTION_LIMIT = tostring(var.n8n_execution_concurrency_limit) } : {},
+      )
+      # The task-runner sidecar applies N8N_RUNNERS_TASK_TIMEOUT itself too
+      # (n8n 3.0); env.shared does not reach it, only env.<component> does.
+      taskRunner = var.n8n_task_runner_timeout == null ? {} : { N8N_RUNNERS_TASK_TIMEOUT = tostring(var.n8n_task_runner_timeout) }
     }
 
     # Public URLs: the chart renders these as N8N_EDITOR_BASE_URL /

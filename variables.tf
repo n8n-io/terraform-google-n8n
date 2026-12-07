@@ -697,6 +697,13 @@ variable "n8n_helm_timeout" {
   }
 }
 
+variable "n8n_helm_atomic" {
+  description = "Whether a failed n8n Helm install or upgrade rolls itself back. Sets atomic on the n8n helm_release; cleanup_on_fail is always false. Defaults to false: a failed upgrade fails the apply and leaves the release as it is, for you to inspect and then fix forward or roll back by hand, rather than an automatic rollback that restores the previous Kubernetes objects but never the database - once a newer n8n has migrated the database, rolling back can start the older n8n against a schema it cannot run on. Set to true for deployments where restoring the previous release is always safe (for example, a change that touches no database migration)."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "n8n_timezone" {
   description = "Timezone for n8n (e.g. UTC, America/New_York, Europe/London)"
   type        = string
@@ -895,9 +902,17 @@ variable "n8n_execution_timeout_max" {
 }
 
 variable "n8n_execution_concurrency_limit" {
-  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT on main, worker, and webhook-processor pods via executions.concurrency.productionLimit. Chart 2.0 applies this value to every worker directly (replacing any --concurrency flag) and fails the render if queueMode.workerConcurrency is also set in queue mode, so this is the module's sole effective worker-concurrency knob; the module never sets queueMode.workerConcurrency."
+  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map, only while not -1: chart 2.0 removed executions.concurrency.productionLimit (the module's own 1.x-era value), so this is now a literal env var reaching workers alone, not main or webhook-processor pods. n8n takes a worker's concurrency from this value instead of n8n's own default of 10 whenever it is set. Defaults to -1, n8n's own default (10 concurrent executions per worker)."
   type        = number
-  default     = 100
+  default     = -1
+  nullable    = false
+}
+
+variable "n8n_pruning_enabled" {
+  description = "Whether n8n prunes old execution records. Maps to the chart's executions.pruning.enabled (EXECUTIONS_DATA_PRUNE). When true (the default), n8n deletes executions older than n8n_pruning_max_age or beyond n8n_pruning_max_count. Set to false to keep every execution, for example while an audit or migration needs the full history; the database (and, with n8n_execution_data_storage_mode = \"s3\", the bucket) then grows without bound. EXECUTIONS_DATA_PRUNE cannot be set through n8n_extra_env, because the chart computes it from this value and fails the render on a duplicate."
+  type        = bool
+  default     = true
+  nullable    = false
 }
 
 variable "n8n_pruning_max_age" {
@@ -1086,14 +1101,13 @@ variable "n8n_task_runner_request_timeout" {
 }
 
 variable "n8n_task_runner_timeout" {
-  description = "Seconds a task runner is allowed to spend executing an already-accepted Code node task before n8n cancels it. Wired to the N8N_RUNNERS_TASK_TIMEOUT env var on the worker pods (the only role carrying a runner sidecar in queue mode). Distinct from n8n_task_runner_request_timeout, which bounds how long n8n waits for a runner to accept a task in the first place, not how long the task itself may run; the two are deliberately independent so a busy runner (acceptance) and a long-running script (execution) can be tuned separately."
+  description = "Seconds a task runner is allowed to spend executing an already-accepted Code node task before n8n cancels it. Wired to the N8N_RUNNERS_TASK_TIMEOUT env var on the worker pods (the only role carrying a runner sidecar in queue mode) and, while set, on the task-runner sidecar's own env.taskRunner map, since the runner applies the limit too. Distinct from n8n_task_runner_request_timeout, which bounds how long n8n waits for a runner to accept a task in the first place, not how long the task itself may run; the two are deliberately independent so a busy runner (acceptance) and a long-running script (execution) can be tuned separately. Null (the default) omits the env var so n8n's own default applies (60 seconds on n8n 3.x). Set 300 to keep n8n 2.x's JavaScript-task default, or raise it for genuinely long-running tasks."
   type        = number
-  default     = 300
-  nullable    = false
+  default     = null
 
   validation {
-    condition     = var.n8n_task_runner_timeout > 0 && var.n8n_task_runner_timeout == floor(var.n8n_task_runner_timeout)
-    error_message = "n8n_task_runner_timeout must be a positive whole number of seconds."
+    condition     = var.n8n_task_runner_timeout == null ? true : (var.n8n_task_runner_timeout > 0 && var.n8n_task_runner_timeout == floor(var.n8n_task_runner_timeout))
+    error_message = "n8n_task_runner_timeout must be null or a positive whole number of seconds."
   }
 }
 

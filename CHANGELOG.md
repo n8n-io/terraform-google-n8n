@@ -7,12 +7,43 @@ this project adheres to the stability contract in
 
 ## [Unreleased]
 
+### Added
+
+- `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n Helm
+  release; `cleanup_on_fail` is always `false`. Before this input the
+  release was always `atomic = true, cleanup_on_fail = true`. An automatic
+  rollback restores the previous Kubernetes objects but never the database,
+  so once a newer n8n has migrated it (as n8n 3.0's first start does), the
+  old release can start against a schema it cannot run on. Ports
+  terraform-aws-n8n#224.
+- `n8n_pruning_enabled` (bool, default `true`): maps to the chart's
+  `executions.pruning.enabled` (`EXECUTIONS_DATA_PRUNE`). Chart 2.0 computes
+  `EXECUTIONS_DATA_PRUNE` from this value and fails the render on a
+  duplicate, so this is now the only way to turn pruning off. Ports
+  terraform-aws-n8n#224.
+
 ### Changed
 
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
+- **Breaking:** `n8n_task_runner_timeout` now defaults to `null` (was
+  `300`). The module then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's
+  own default applies: 60 seconds on n8n 3.x, down from n8n 2.x's 300.
+  Set `300` to keep the old limit. While set, the value now also reaches
+  the task-runner sidecar's own `env.taskRunner` map, because the runner
+  applies the limit too and `env.shared` does not reach it. Ports
+  terraform-aws-n8n#224.
+- **Breaking:** `n8n_execution_concurrency_limit` now defaults to `-1`
+  (was `100`) and is emitted as `N8N_CONCURRENCY_PRODUCTION_LIMIT` in the
+  chart's `env.worker` map, only while not `-1`. Chart 2.0 removed
+  `executions.concurrency.productionLimit` (the key this module previously
+  sent, which chart 2.0 rejects outright), so this is now a literal env var
+  reaching workers alone, not main or webhook-processor pods. At `-1`,
+  n8n's own default of 10 concurrent executions per worker applies, down
+  from the `100` this module previously pinned. Set `100` to keep the old
+  ceiling. Ports terraform-aws-n8n#206.
 - **Breaking:** the task runner auth token (`taskRunners.authToken`) now
   reaches the chart through a dedicated, always-created
   `kubernetes_secret_v1.n8n_task_runner_token` (key
@@ -21,15 +52,15 @@ this project adheres to the stability contract in
   (`values.schema.json`), so the literal `random_password.task_runner_token`
   value this module previously sent directly is no longer a valid chart
   value; the token itself does not change. Ports terraform-aws-n8n#206/#223.
-
-### Fixed
-
-- `database.useExternal`, `redis.useExternal`, and `s3.storage.mode`
-  (all retired by chart 2.0, verified against the published
-  [`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0) tag)
-  are no longer sent to the chart; the module's rendered values now
-  actually render against `v2.0.0` (previously verified only against an
-  earlier, since-diverged snapshot of n8n-hosting `main`).
+- `tests/scripts/smoke-test.sh`'s multi-main leader check now reads n8n's
+  leader key (`<prefix>:main_instance_leader`) from Redis instead of
+  grepping main pod logs for "leader"/"leadership": n8n logs the takeover
+  line once, so it scrolled out of any `--tail` window on a long-running
+  deployment, and never appeared at all above `n8n_log_level = info` or
+  with `n8n_log_output = "file"`. Runs inside a main pod with `kubectl exec`
+  and the pod's own Redis settings, so the password never reaches your
+  machine or the output. No Terraform input, output, or resource changes.
+  Ports terraform-aws-n8n#221.
 
 ## [0.2.0] - 2026-10-31
 
