@@ -1058,6 +1058,10 @@ variable "n8n_task_runner_auto_shutdown_timeout" {
   default     = 15
 }
 
+# Kept so a caller's existing n8n_task_runner_python_enabled = true plans
+# cleanly through an upgrade; its only reference is its own validation below
+# (chart 2.0 removed the chart value this variable used to map to).
+# tflint-ignore: terraform_unused_declarations
 variable "n8n_task_runner_python_enabled" {
   description = "Deprecated: must stay true. Chart 2.0 removed taskRunners.nativePythonRunner; the task-runner image alone decides whether Python code execution is available (n8nio/runners, the chart's default image, runs it). Previously set this to false to disable the native Python runner; there is no longer a way to do that through this module. Set n8n_task_runner_image_repository/n8n_task_runner_image_tag to a runner image that omits Python instead, if you need Python disabled."
   type        = bool
