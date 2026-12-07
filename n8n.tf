@@ -227,25 +227,12 @@ resource "kubernetes_secret" "n8n_s3" {
 }
 
 # ── Helm release ──────────────────────────────────────────────────────────────
-
-resource "helm_release" "n8n" {
-  name       = "n8n"
-  repository = var.n8n_chart_repository
-  chart      = "n8n"
-  version    = var.n8n_chart_version
-  namespace  = local.effective_namespace
-  wait       = true
-  timeout    = var.n8n_helm_timeout
-  # n8n_helm_atomic defaults to false: an automatic rollback restores the
-  # previous Kubernetes objects but never the database, so once a newer n8n
-  # has migrated it, rolling back can start the older n8n against a schema
-  # it cannot run on (see docs/upgrading-n8n.md#rolling-back).
-  # cleanup_on_fail stays false regardless: run before a rollback, it would
-  # delete objects the rolled-back release's Deployments still reference.
-  atomic          = var.n8n_helm_atomic
-  cleanup_on_fail = false
-
-  values = [yamlencode(merge({
+# tests/scripts/check-helm-render.sh renders this resource's planned `values`
+# against the pinned chart for every run in tests/helm-render.tftest.hcl.
+# Adding a branch to the merge() below? Add its inputs to the run whose theme
+# fits, or a new run, so the branch is actually rendered too.
+locals {
+  n8n_helm_values = merge({
     # Ownership-neutral (D7): a direct n8n_license_key wraps into the
     # module-managed kubernetes_secret.n8n_license; a caller-supplied
     # n8n_license_key_secret_ref is referenced as-is and creates no managed
@@ -822,15 +809,20 @@ resource "helm_release" "n8n" {
         existingSecret    = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name
         existingSecretKey = "N8N_RUNNERS_AUTH_TOKEN"
       }
+      # listenAddress is gone from the chart's values.schema.json: the broker
+      # always listens on localhost, where the sidecar it talks to already
+      # runs (both are containers in the same pod). A runner outside the
+      # pod is not something this module configures.
       broker = {
-        listenAddress = "0.0.0.0"
-        port          = 5679
+        port = 5679
       }
       launcher = {
         logLevel            = "info"
         autoShutdownTimeout = var.n8n_task_runner_auto_shutdown_timeout
       }
-      nativePythonRunner = var.n8n_task_runner_python_enabled
+      # nativePythonRunner is gone from the chart's values.schema.json: the
+      # task-runner image alone decides whether Python runs (see
+      # n8n_task_runner_python_enabled's validation, variables.tf).
       resources = {
         requests = { cpu = var.n8n_task_runner_cpu_request, memory = var.n8n_task_runner_memory_request }
         limits   = { cpu = var.n8n_task_runner_cpu_limit, memory = var.n8n_task_runner_memory_limit }
@@ -900,7 +892,27 @@ resource "helm_release" "n8n" {
     # templates (chart 1.16.0 _helpers.tpl "n8n.podLabels"). Omitted when
     # unset so an unconfigured module renders unchanged values.
     local.n8n_pod_labels_values,
-  ))]
+  )
+}
+
+resource "helm_release" "n8n" {
+  name       = "n8n"
+  repository = var.n8n_chart_repository
+  chart      = "n8n"
+  version    = var.n8n_chart_version
+  namespace  = local.effective_namespace
+  wait       = true
+  timeout    = var.n8n_helm_timeout
+  # n8n_helm_atomic defaults to false: an automatic rollback restores the
+  # previous Kubernetes objects but never the database, so once a newer n8n
+  # has migrated it, rolling back can start the older n8n against a schema
+  # it cannot run on (see docs/upgrading-n8n.md#rolling-back).
+  # cleanup_on_fail stays false regardless: run before a rollback, it would
+  # delete objects the rolled-back release's Deployments still reference.
+  atomic          = var.n8n_helm_atomic
+  cleanup_on_fail = false
+
+  values = [yamlencode(local.n8n_helm_values)]
 
   lifecycle {
     precondition {

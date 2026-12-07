@@ -21,6 +21,20 @@ this project adheres to the stability contract in
   `EXECUTIONS_DATA_PRUNE` from this value and fails the render on a
   duplicate, so this is now the only way to turn pruning off. Ports
   terraform-aws-n8n#224.
+- CI's new `helm-render` job runs `tests/scripts/check-helm-render.sh`,
+  which renders the Helm values the module actually sends to
+  `helm_release.n8n` with `helm template` against the pinned chart: for
+  eleven input combinations of the module itself
+  (`tests/helm-render.tftest.hcl`) and for `examples/small` and
+  `examples/medium` as real callers. Chart 2.0's strict values schema means
+  a retired or misspelt key now fails here instead of at apply. This found
+  and fixed two retired keys this module was still sending
+  (`taskRunners.broker.listenAddress`, `taskRunners.nativePythonRunner`; see
+  Fixed below). No change for callers beyond those two fixes.
+- `locals.n8n_managed_env_names` (`locals.tf`) now tags each reserved name
+  `[chart]` (chart 2.0.0 also rejects it, verified by reading
+  `templates/_env.tpl`) or `[module]` (only the module's plan-time guard
+  does). Comments only; no change for callers.
 
 ### Changed
 
@@ -61,6 +75,21 @@ this project adheres to the stability contract in
   and the pod's own Redis settings, so the password never reaches your
   machine or the output. No Terraform input, output, or resource changes.
   Ports terraform-aws-n8n#221.
+- **Breaking:** `n8n_task_runner_python_enabled` must now be `true`; `false`
+  fails the plan. Chart 2.0 removed `taskRunners.nativePythonRunner`, the
+  chart value this input used to map to, so there is no longer a way to
+  disable the native Python runner through this module. Use a task-runner
+  image that omits Python instead (`n8n_task_runner_image_repository` /
+  `n8n_task_runner_image_tag`). Ports terraform-aws-n8n#206.
+
+### Fixed
+
+- `taskRunners.broker.listenAddress` and `taskRunners.nativePythonRunner`
+  (both retired by chart 2.0, caught by the new `helm-render` CI job above)
+  are no longer sent to the chart; the module's rendered values now actually
+  render against `v2.0.0` instead of failing the apply. `taskRunners.broker`
+  still sets `port`; the broker always listens on localhost, which the
+  retired key cannot change anyway.
 
 ## [0.2.0] - 2026-10-31
 

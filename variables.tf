@@ -1059,9 +1059,15 @@ variable "n8n_task_runner_auto_shutdown_timeout" {
 }
 
 variable "n8n_task_runner_python_enabled" {
-  description = "Enable the native Python runner (beta). Required for Python code execution in workflows."
+  description = "Deprecated: must stay true. Chart 2.0 removed taskRunners.nativePythonRunner; the task-runner image alone decides whether Python code execution is available (n8nio/runners, the chart's default image, runs it). Previously set this to false to disable the native Python runner; there is no longer a way to do that through this module. Set n8n_task_runner_image_repository/n8n_task_runner_image_tag to a runner image that omits Python instead, if you need Python disabled."
   type        = bool
   default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.n8n_task_runner_python_enabled == true
+    error_message = "n8n_task_runner_python_enabled must be true: chart 2.0 removed taskRunners.nativePythonRunner, so false can no longer disable the native Python runner through this module. Use a task-runner image that omits Python instead (n8n_task_runner_image_repository / n8n_task_runner_image_tag)."
+  }
 }
 
 variable "n8n_task_runner_image_repository" {
