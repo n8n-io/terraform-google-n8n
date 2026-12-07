@@ -47,6 +47,118 @@ bumps); re-read the chart's own
 [`UPGRADING.md`](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/UPGRADING.md)
 before picking up a newer chart pin.
 
+**At a glance.** Each item is covered in detail below.
+
+- **n8n moves to 3.x, and its database migration is one-way.** Back up the
+  database first; a Helm rollback cannot undo it. See
+  [n8n 3.0 and the one-way database migration](#n8n-30-and-the-one-way-database-migration).
+- **`n8n_image_tag` must read as n8n 3.x, or stay unset.** The plan fails on
+  a pinned n8n 2.x tag. See
+  [`n8n_image_tag` must read as n8n 3.x](#n8n_image_tag-must-read-as-n8n-3x).
+- **A failed upgrade no longer rolls itself back by default**
+  (`n8n_helm_atomic`, default `false`). See
+  [n8n 3.0 and the one-way database migration](#n8n-30-and-the-one-way-database-migration).
+- **Pruning can only be turned off with `n8n_pruning_enabled = false`** now,
+  not through `n8n_extra_env`. See
+  [Pruning needs `n8n_pruning_enabled`](#pruning-needs-n8n_pruning_enabled).
+- **Code node tasks stop after 60 seconds**, n8n 3.x's own default, instead
+  of the `300` this module used to pin. Set `n8n_task_runner_timeout = 300`
+  to keep the old limit. See
+  [Task runner timeout follows n8n's own default](#task-runner-timeout-follows-n8ns-own-default).
+- **Workers run 10 executions at a time by default**, not 100
+  (`n8n_execution_concurrency_limit` now defaults to `-1`). Set
+  `n8n_execution_concurrency_limit = 100` to keep the old ceiling. See
+  [`n8n_worker_concurrency` is removed](#n8n_worker_concurrency-is-removed).
+- **The task runner token moves to its own Secret**,
+  `n8n-task-runner-token`. See
+  [Task runner token moves to its own Secret](#task-runner-token-moves-to-its-own-secret).
+- **`n8n_task_runner_python_enabled` is deprecated; `false` fails the
+  plan.** The runner image alone now decides whether Python runs. See
+  [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
+- **Several chart values are retired** and no longer sent. See
+  [Retired chart values](#retired-chart-values).
+
+### n8n 3.0 and the one-way database migration
+
+Chart `2.0.0`'s default image is n8n `3.4.1`. With `n8n_image_tag` left
+unset (the default), this upgrade also moves n8n from 2.x to 3.x. n8n 3.0
+changes the database on its first start, and n8n 2.x cannot run against it
+afterwards, so going back means restoring a database backup, not a Helm
+rollback. Before you apply:
+
+1. In n8n 2.x, open **Settings > Migration Report** as an owner or admin,
+   and fix what it marks "Upgrade blocked" and "Executions will fail". See
+   n8n's
+   [Migration Report guide](https://docs.n8n.io/changelog/v30-migration-tool)
+   and [3.0 breaking changes](https://docs.n8n.io/changelog/v30-breaking-changes/).
+2. Back up the database, and keep the encryption key with the backup.
+3. If your database is large, consider raising `n8n_helm_timeout` for this
+   apply: n8n 3.0 runs its migrations when the first main pod starts, and
+   the apply fails if the release is not ready within the timeout.
+
+`n8n_helm_atomic` (default `false`) controls whether a *failed* upgrade
+rolls itself back automatically. Before this input, the Helm release was
+always `atomic = true, cleanup_on_fail = true`. An automatic rollback
+restores the previous Kubernetes objects but never the database: once n8n
+3.0 has migrated it, an automatic rollback would start the older, now
+rolled-back n8n 2.x release against a schema it cannot run on. With the new
+default, a failed upgrade instead fails the apply and leaves the release as
+it is, for you to inspect and fix forward or roll back by hand (restoring
+the database first). Set `n8n_helm_atomic = true` only for a deployment
+where restoring the previous release is always safe, for example a change
+that touches no database migration.
+
+### `n8n_image_tag` must read as n8n 3.x
+
+Chart `2.0.0` configures task runners the way n8n 3.x expects
+(`N8N_RUNNERS_MODE=external` on main, no runner token on main, no
+`OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS`). An n8n 2.x main then starts a task
+runner anyway and stops at startup with a missing-auth-token error, so the
+release never becomes ready. `terraform plan` now fails when a pinned
+`n8n_chart_version` is chart major 2 or higher (the default, `2.0.0`) and
+`n8n_image_tag` reads as a version below `3.0` (a precondition on
+`helm_release.n8n`). For a custom image whose `n8n_image_tag` carries no
+version, `n8n_task_runner_image_tag` is checked instead, since that is
+where this module's docs tell you to put the underlying n8n version. An
+unset `n8n_image_tag` is never checked: the chart's own n8n 3.x `appVersion`
+applies. This check does not apply to `examples/worker-pools`, which still
+pins a chart `1.x` worker-pools preview build and expects n8n 2.x like every
+other chart `1.x` release.
+
+### Pruning needs `n8n_pruning_enabled`
+
+Chart 2.0 computes `EXECUTIONS_DATA_PRUNE` from the new
+`n8n_pruning_enabled` input (default `true`) and fails the render if
+`n8n_extra_env`/`n8n_worker_extra_env` also set it, where chart 1.x let a
+duplicate entry silently win. If you previously turned pruning off by
+setting `EXECUTIONS_DATA_PRUNE = "false"` through `n8n_extra_env`, remove
+that entry and set `n8n_pruning_enabled = false` instead before you apply,
+or pruning turns back on (`n8n_pruning_max_age`/`n8n_pruning_max_count`
+still govern what gets pruned).
+
+### Task runner timeout follows n8n's own default
+
+`n8n_task_runner_timeout` now defaults to `null` (was `300`): the module
+then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's own default applies, 60
+seconds on n8n 3.x (down from n8n 2.x's 300). Set `n8n_task_runner_timeout
+= 300` to keep the old limit. While set, the value now also reaches the
+task-runner sidecar's own `env.taskRunner` map, because the runner applies
+the limit too and `env.shared` does not reach it; this is distinct from
+`n8n_task_runner_request_timeout`, which bounds how long n8n waits for a
+runner to accept a task in the first place, not how long the task itself
+may run.
+
+### Python task runner support follows the runner image
+
+Chart 2.0 removed `taskRunners.nativePythonRunner`: the task-runner image
+alone now decides whether Python code execution is available, and the
+chart's default image (`n8nio/runners`) runs it. `n8n_task_runner_python_enabled`
+is deprecated: `true` (the default) still plans and has no effect; `false`
+now fails the plan, where it previously disabled the native Python runner.
+Use a task-runner image that omits Python instead
+(`n8n_task_runner_image_repository`/`n8n_task_runner_image_tag`) if you
+need Python disabled.
+
 ### Environment variables move to per-component maps internally
 
 Chart 2.0 removes the `extraEnv`/`extraEnvFrom` lists the module previously
@@ -128,7 +240,12 @@ is now the sole concurrency knob and is the effective per-worker concurrency,
 with no separate flag in play. If you previously set `n8n_worker_concurrency`
 to a value different from `n8n_execution_concurrency_limit` expecting the
 flag to win, remove it and set `n8n_execution_concurrency_limit` to the
-concurrency you actually want each worker to run at instead.
+concurrency you actually want each worker to run at instead. Separately,
+**`n8n_execution_concurrency_limit` now defaults to `-1`** (n8n's own
+"unlimited" sentinel, was `100`), so a worker you leave at both defaults now
+runs at n8n's own built-in concurrency of 10 instead of the `100` this
+module previously pinned. Set `n8n_execution_concurrency_limit = 100` to
+keep the old ceiling.
 
 ### Every pod rolls once
 
@@ -224,6 +341,31 @@ unchanged: the chart's `minAvailable: 1` floor still applies. Note the
 chart's own caveat that a main `hpa` with `minReplicas: 1` still follows
 `replicaCount` at render time, not the HPA's live replica count, so the
 PDB gate is evaluated against the values you pass, not cluster state.
+
+### Retired chart values
+
+Chart 2.0 removed the following Helm values. This module no longer sends
+any of them; a chart that still receives one (for example on a private
+`n8n_chart_repository` mirror that has not picked up the retirement) fails
+the render outright, naming the key, rather than silently ignoring it:
+
+- `database.useExternal`, `redis.useExternal` - retired in favor of always
+  rendering the module's own connection settings.
+- `s3.storage.mode` - `s3.enabled` alone now selects the S3 binary-data
+  mode.
+- `taskRunners.broker.listenAddress` - the broker always listens on
+  localhost, where the sidecar it talks to already runs.
+- `taskRunners.authToken.value` - replaced by
+  `taskRunners.authToken.existingSecret`; see
+  [Task runner token moves to its own Secret](#task-runner-token-moves-to-its-own-secret).
+- `taskRunners.nativePythonRunner` - replaced by the task-runner image
+  itself deciding whether Python runs; see
+  [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
+
+`tests/scripts/check-helm-render.sh` (CI's `helm-render` job) renders this
+module's effective Helm values with `helm template` against the pinned
+chart, so a retired or misspelt key fails there before it reaches a live
+apply.
 
 ## Google provider floor raised to ~> 8.0
 
