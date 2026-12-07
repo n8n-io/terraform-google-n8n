@@ -14,7 +14,7 @@ cloud_dns_zone_name     = "my-cloud-dns-zone" # empty = manage the A-record your
 # Pin the n8n version. Unset, the chart's own default tag is used: its appVersion,
 # which only moves when the module's n8n_chart_version does. Pin it to upgrade
 # n8n independently of the chart.
-# n8n_image_tag = "2.39.7"
+# n8n_image_tag = "3.4.1"
 
 # ── Sizing (medium) , override any of these; defaults shown ───────────────────
 # postgres_machine_type                   = "db-custom-4-15360"
