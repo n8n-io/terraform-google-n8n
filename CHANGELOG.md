@@ -30,9 +30,13 @@ this project adheres to the stability contract in
   GKE `1.36.4-gke.1469000` or later; `gke.tf` adds a `precondition`
   rejecting the one default combination
   (`gke_release_channel = "STABLE"` with `gke_min_master_version` unset)
-  known to land below that floor today. **Not yet verified against a real
-  cluster created on `6.x`/`8.7.0` state** — only plan-time/mocked tests ran;
-  see `docs/build-time-decisions.md`. **Checkov regression, not suppressed:**
+  known to land below that floor today. **Verified live on 2026-12-08**
+  against a cluster created by the previous module code (`1.36.4-gke.2377003`,
+  `REGULAR`, google provider 8.11.0): the upgrade plan was `0 to add, 1 to
+  change, 0 to destroy`, the one in-place change being
+  `remove_default_node_pool = true -> null`, and the plan after applying it
+  showed no changes. A cluster created on `6.x`/`8.7.0` state specifically
+  was not tested. **Checkov regression, not suppressed:**
   `CKV_GCP_69` ("Ensure the GKE Metadata Server is Enabled") now fails on
   `google_container_cluster.n8n`, because it has no `node_config` to inspect
   (its sibling checks `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not
