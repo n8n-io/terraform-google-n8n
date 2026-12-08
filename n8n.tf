@@ -73,7 +73,7 @@ resource "kubernetes_secret" "n8n" {
     namespace = local.effective_namespace
   }
 
-  data = {
+  data = merge({
     # Chart 2.0's secretRefs.existingSecret contract reads only this key:
     # N8N_HOST/N8N_PORT/N8N_PROTOCOL are no longer read (N8N_PORT comes from
     # service.port; n8n builds its public URLs from editor.url/webhook.url,
@@ -81,7 +81,18 @@ resource "kubernetes_secret" "n8n" {
     # longer writes them (decisions/0012-env-as-per-component-maps.md in
     # n8n-io/n8n-hosting).
     N8N_ENCRYPTION_KEY = local.effective_encryption_key
-  }
+    }, tonumber(local.n8n_chart_version_parts[0]) < 2 ? {
+    # examples/worker-pools pins a chart 1.x worker-pools preview build
+    # (worker-pools.tf), whose _environment-helpers.tpl "n8n.coreSecretsEnv"
+    # helper unconditionally reads all four of these keys via secretKeyRef
+    # from this same Secret. Omitting the three above on that pin fails
+    # every pod at container-create time ("couldn't find key N8N_HOST in
+    # Secret"), not just silently drops a value, so this stays
+    # chart-version-gated rather than folded into the four keys above.
+    N8N_HOST     = local.n8n_fqdn
+    N8N_PORT     = "5678"
+    N8N_PROTOCOL = "http"
+  } : {})
 
   depends_on = [kubernetes_namespace.n8n]
 }

@@ -103,19 +103,19 @@ locals {
       name     = p.name
       poolName = p.name
 
-      # EARLY ALPHA, speculative: queueMode.workerGroups does not exist in any
-      # released chart yet (n8n-io/n8n-hosting#189 is merged only to the
-      # preview/worker-pools branch, entirely separate from the #250 chart 2.0
-      # restructuring this file was adapted for), so there is no template to
-      # verify this key against. Following decision 0012's chart-wide
-      # extraEnv-list -> env-map convention (every other component's extraEnv
-      # was removed the same way) rather than keeping the retired `extraEnv`
-      # list shape. This path is inert by default: n8n_chart_renders_worker_pools
-      # below gates it behind an explicit preview build or
-      # n8n_worker_pools_chart_verified attestation, so no released chart ever
-      # evaluates this key. Re-verify the exact shape once the feature merges
-      # to a numbered release.
-      env = { for e in p.extra_env : e.name => e.value }
+      # Verified directly against the published worker-pools preview build
+      # (oci://ghcr.io/n8n-io/n8n-helm-chart/n8n:1.11.0-preview.workerpools.1,
+      # the one this module's own exemptions target, n8n.tf/scaling.tf):
+      # templates/_worker.tpl renders `with $group.extraEnv { toYaml . }`,
+      # a raw Kubernetes env list, not a chart-2.0-style env map (that
+      # convention does not reach queueMode.workerGroups on this preview
+      # line; #250's restructuring and #189's worker-pools branch are
+      # separate, unmerged lines of chart development). p.extra_env is
+      # already list(object({name, value})), the exact shape the template
+      # expects, so it passes through unconverted. Re-verify once the
+      # feature merges to a numbered release, in case that merge also
+      # brings workerGroups onto the env-map convention.
+      extraEnv = p.extra_env
 
       resources = {
         requests = {

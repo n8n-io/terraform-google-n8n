@@ -2036,7 +2036,7 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
   variables {
     n8n_chart_version = "1.11.0-preview.workerpools.1"
     n8n_worker_pools = [
-      { name = "heavy", min_replicas = 1, max_replicas = 4 },
+      { name = "heavy", min_replicas = 1, max_replicas = 4, extra_env = [{ name = "N8N_POOL_TUNING", value = "1" }] },
     ]
   }
 
@@ -2048,6 +2048,16 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
   assert {
     condition     = var.n8n_worker_pools[0].name == "heavy"
     error_message = "n8n_worker_pools name should propagate correctly."
+  }
+
+  # Verified against the real published preview chart
+  # (1.11.0-preview.workerpools.1): queueMode.workerGroups[*].extraEnv
+  # renders as a raw Kubernetes env list (templates/_worker.tpl), not a
+  # chart-2.0-style env map; a pool's own extra_env must pass through
+  # unconverted, in that exact shape, or the chart silently drops it.
+  assert {
+    condition     = jsonencode(local.n8n_worker_groups[0].extraEnv) == jsonencode([{ name = "N8N_POOL_TUNING", value = "1" }])
+    error_message = "A pool's extra_env must reach queueMode.workerGroups[*].extraEnv as a raw {name, value} list, matching the chart's real template, not a converted env map."
   }
 }
 

@@ -18,6 +18,8 @@ Use this example when some executions need different hardware or isolation: heav
 >
 > **Redis auth for pool scalers.** A pool's KEDA triggers reference the same `n8n-redis-auth` `TriggerAuthentication` the default worker's do whenever the module manages a Redis password Secret or a Memorystore instance with `redis_transit_encryption_enabled = true` (verified against the `1.11.0-preview.workerpools.1` chart's `queueMode.workerGroups[].keda.authenticationRef`), and carry `enableTLS` by the same rule, so the two trigger sets agree by construction. `tests/scripts/verify-worker-pools.sh` compares both after apply.
 >
+> **This chart line predates chart 2.0's env delivery model.** Verified against the real `1.11.0-preview.workerpools.1` build's templates: it never reads `.Values.env.shared`/`.Values.env.worker` (chart 2.0, `n8n-io/n8n-hosting#250`) at all, only the retired `config.extraEnv`/`queueMode.workerExtraEnv`/`queueMode.workerGroups[*].extraEnv` lists this module no longer sends in that shape. The module patches the one gap that would otherwise crash every pod at container-create time (the core Secret's `N8N_ENCRYPTION_KEY`/`N8N_HOST`/`N8N_PORT`/`N8N_PROTOCOL`, and a pool's own `extra_env`, both chart-version-gated in `n8n.tf`/`worker-pools.tf`), but every other `env.shared`/`env.worker` entry this module sets (`n8n_extra_env`, `n8n_worker_extra_env`, the `DB_POSTGRESDB_SSL_*` tuning inputs, `n8n_proxy_hops`, `n8n_log_level`, and more) is silently dropped on this chart line, same as any other chart 2.0 value it does not understand.
+>
 > **KEDA is required.** The chart renders a pool's `ScaledObject` only while release-wide KEDA scaling is on and otherwise runs the pool at 1 replica, so `n8n_worker_pools` fails validation when `n8n_worker_keda_enabled = false`.
 
 ## What it creates
@@ -30,12 +32,12 @@ Use this example when some executions need different hardware or isolation: heav
 
 Defined in [`main.tf`](./main.tf) as a local rather than a variable, since the topology is the point of the example rather than a knob (a local is also reachable from the example's tests, where a literal at the module call site would not be):
 
-| Pool | Replicas | Concurrency | Sizing | Why |
-|---|---|---|---|---|
-| *(unlabelled)* | 1 to 10 | module default | module default | Serves the default `jobs` queue for every unpinned project |
-| `heavy` | 1 to 4 | 5 | 1-2 vCPU, 2-4 GiB | Heavier executions, fewer jobs per worker. Same node pool as everything else; bigger requests, not different hardware |
-| `secteam` | 1 to 3 | module default | module default | Isolation for one team's projects |
-| `itop` | 0 to 3 | module default | module default | Scales to zero when idle |
+| Pool | Replicas | Sizing | Why |
+|---|---|---|---|
+| *(unlabelled)* | 1 to 10 | module default | Serves the default `jobs` queue for every unpinned project |
+| `heavy` | 1 to 4 | 1-2 vCPU, 2-4 GiB | Heavier executions, given more CPU and memory. Same node pool as everything else; bigger requests, not different hardware. Concurrency is the module-wide `n8n_execution_concurrency_limit` on every pool; per-pool concurrency (`n8n_worker_pools[*].concurrency`) was removed when chart 2.0 made `executions.concurrency.productionLimit` and `queueMode.workerConcurrency` mutually exclusive |
+| `secteam` | 1 to 3 | module default | Isolation for one team's projects |
+| `itop` | 0 to 3 | module default | Scales to zero when idle |
 
 A pool with no live workers is not an error. A job routed to it waits on the pool's queue and KEDA scales the pool up (0 to 1 in one polling interval, measured on terraform-aws-n8n's own worker-pools example), so `itop` costs nothing while idle. The catch is assignment: a project can only be pinned to a pool that currently has a registered worker, so a pool that starts life at 0 has to be raised to 1 once for the assignment. See step 4 of the end-to-end test.
 

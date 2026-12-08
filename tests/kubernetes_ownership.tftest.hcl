@@ -499,6 +499,39 @@ run "default_generates_encryption_key" {
     condition     = contains(keys(kubernetes_secret.n8n[0].data), "N8N_ENCRYPTION_KEY")
     error_message = "The managed core Secret must carry a generated encryption key."
   }
+
+  assert {
+    condition     = !contains(keys(kubernetes_secret.n8n[0].data), "N8N_HOST") && !contains(keys(kubernetes_secret.n8n[0].data), "N8N_PORT") && !contains(keys(kubernetes_secret.n8n[0].data), "N8N_PROTOCOL")
+    error_message = "At the default chart 2.0 pin, the core Secret must carry only N8N_ENCRYPTION_KEY: chart 2.0's secretRefs.existingSecret contract no longer reads N8N_HOST/N8N_PORT/N8N_PROTOCOL from it."
+  }
+}
+
+# examples/worker-pools pins a pre-2.0 chart (worker-pools.tf), whose
+# n8n.coreSecretsEnv helper unconditionally reads all four keys via
+# secretKeyRef from this same Secret; omitting the three legacy ones fails
+# every pod at container-create time ("couldn't find key N8N_HOST in
+# Secret"), verified against the real published preview chart's templates.
+run "core_secret_carries_legacy_keys_on_a_pre_2_0_chart" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "1.11.0-preview.workerpools.1"
+  }
+
+  assert {
+    condition     = kubernetes_secret.n8n[0].data["N8N_HOST"] == var.n8n_fqdn
+    error_message = "A pre-2.0 chart pin must still receive N8N_HOST in the core Secret."
+  }
+
+  assert {
+    condition     = kubernetes_secret.n8n[0].data["N8N_PORT"] == "5678"
+    error_message = "A pre-2.0 chart pin must still receive N8N_PORT in the core Secret."
+  }
+
+  assert {
+    condition     = kubernetes_secret.n8n[0].data["N8N_PROTOCOL"] == "http"
+    error_message = "A pre-2.0 chart pin must still receive N8N_PROTOCOL in the core Secret."
+  }
 }
 
 run "direct_encryption_key_replaces_generation" {
