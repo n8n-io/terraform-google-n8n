@@ -181,6 +181,16 @@ this project adheres to the stability contract in
   render against `v2.0.0` instead of failing the apply. `taskRunners.broker`
   still sets `port`; the broker always listens on localhost, which the
   retired key cannot change anyway.
+- `tests/scripts/smoke-test.sh`'s main-topology detection
+  (`N8N_MULTI_MAIN_SETUP_ENABLED`) now also reads the chart's bulk `envFrom`
+  ConfigMaps (`n8n-main`, and the shared `n8n` ConfigMap for the
+  single-main election-staging literal), not just an individual container
+  `env` entry. Chart 2.0 moved every per-component env var into those
+  ConfigMaps (n8n-io/n8n-hosting decisions/0012-env-as-per-component-maps.md);
+  without this fix the script always fell back to its single-main branch
+  against a real chart-2.0 deployment regardless of actual topology, so a
+  genuine multi-main deployment failed the HPA/strategy/PDB assertions.
+  Found live-testing this PR against a real GKE cluster.
 
 ## [0.2.0] - 2026-10-31
 

@@ -261,23 +261,36 @@ fi
 # replica count is 1 (n8n_main_hpa_min_replicas = 1, or
 # n8n_main_fixed_replicas = 1 with n8n_main_hpa_enabled = false) and sets
 # the chart's multiMain.enabled = false. The chart adds the
-# N8N_MULTI_MAIN_SETUP_ENABLED env entry only for multiMain.enabled, and
-# always as valueFrom.configMapKeyRef (templates/_configmap-env.tpl), so the
-# presence of that configMapKeyRef on the main Deployment spec is the
-# topology signal. A literal value for the same name comes from the module's
-# own election staging at one replica (n8n_main_leader_election_enabled =
-# true, local.n8n_main_election_staging_env), which is still single-main.
-# The spec is read rather than a pod so detection works before a pod is
-# Ready. The HPA clamp, strategy, and PDB are asserted below, not used for
-# detection, so a regression in any of them fails instead of silently
-# selecting the other branch. An unreadable Deployment must not be mistaken
-# for "entry absent".
+# N8N_MULTI_MAIN_SETUP_ENABLED env entry only for multiMain.enabled. Chart
+# 1.x rendered it as an individual container env entry
+# (valueFrom.configMapKeyRef, templates/_configmap-env.tpl); chart 2.0
+# renders the whole per-component env map through a bulk envFrom ConfigMap
+# instead (n8n-io/n8n-hosting decisions/0012-env-as-per-component-maps.md),
+# so the key now lives in the "n8n-main" ConfigMap's data rather than as a
+# named env entry. Check both so this still works against the chart-1.x
+# preview build examples/worker-pools pins. A literal value for the same
+# name comes from the module's own election staging at one replica
+# (n8n_main_leader_election_enabled = true,
+# local.n8n_main_election_staging_env), which is still single-main; under
+# chart 2.0 that literal flows into the shared "n8n" ConfigMap (env.shared)
+# instead of an individual env value, so check both there too. The
+# Deployment spec / ConfigMap is read rather than a pod so detection works
+# before a pod is Ready. The HPA clamp, strategy, and PDB are asserted
+# below, not used for detection, so a regression in any of them fails
+# instead of silently selecting the other branch. An unreadable Deployment
+# must not be mistaken for "entry absent".
 main_election_staged=false
 if ! multi_main_ref=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].valueFrom.configMapKeyRef.key}' \
     2>/dev/null); then
   fail "Cannot read Deployment n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
-elif [[ -n "$multi_main_ref" ]]; then
+elif [[ -z "$multi_main_ref" ]]; then
+  multi_main_ref=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
+    -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+  [[ "$multi_main_ref" == "true" ]] || multi_main_ref=""
+fi
+
+if [[ -n "$multi_main_ref" ]]; then
   info "Multi-main topology (chart-rendered N8N_MULTI_MAIN_SETUP_ENABLED on the main Deployment)"
 else
   MAIN_TOPOLOGY="single-main"
@@ -285,6 +298,10 @@ else
   staged_value=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].value}' \
     2>/dev/null || true)
+  if [[ -z "$staged_value" ]]; then
+    staged_value=$(kubectl get configmap n8n -n "$NAMESPACE" \
+      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+  fi
   if [[ "$staged_value" == "true" ]]; then
     main_election_staged=true
   fi
