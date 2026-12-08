@@ -10,11 +10,15 @@
 # server stands in for Redis, and the probe's exact source is extracted
 # from smoke-test.sh's heredoc below, so this test exercises the real code
 # and cannot silently drift from it. Covers every classification the probe
-# can return: the present/empty/unsafe-value key replies, AUTH and SELECT
-# (both accepted and rejected), a malformed reply, a TLS handshake against
-# a plaintext listener, a refused connection, and the two config
-# short-circuits (a *_FILE setting, cluster mode) that skip the network
-# entirely.
+# can return: the present/empty/unsafe-value key replies (including a
+# custom N8N_REDIS_KEY_PREFIX reaching the GET key: the fake server
+# rejects a GET for any other key), AUTH and SELECT (both accepted and
+# rejected), a malformed reply, a TLS handshake against a plaintext
+# listener, a refused connection, and the two config short-circuits (a
+# *_FILE setting, cluster mode) that skip the network entirely. Each case
+# runs the probe in a clean environment, so an ambient
+# QUEUE_BULL_REDIS_*/N8N_REDIS_KEY_PREFIX variable in the calling shell
+# can't change its outcome.
 #
 # Requires: node (present on GitHub-hosted ubuntu runners by default).
 
@@ -61,16 +65,21 @@ if [ ! -s "$PROBE_JS" ]; then
   exit 1
 fi
 
-# fake-redis.js <scenario>: a minimal RESP2 server on an ephemeral
-# 127.0.0.1 port (printed as "LISTENING <port>") that answers AUTH/SELECT/
-# GET the way one scenario needs. On the first byte of a connection not
-# being a RESP array ('*'), it assumes a TLS ClientHello hit a plaintext
-# listener and writes back non-TLS bytes so the TLS handshake fails fast
-# instead of hanging on the probe's own timeout. Not a real Redis.
+# fake-redis.js <scenario> <expected-key>: a minimal RESP2 server on an
+# ephemeral 127.0.0.1 port (printed as "LISTENING <port>") that answers
+# AUTH/SELECT/GET the way one scenario needs. GET replies with
+# "-ERR unexpected key" unless the requested key matches <expected-key>,
+# so a probe that constructs the wrong "<prefix>:main_instance_leader" key
+# fails the test instead of silently getting a scenario's canned reply. On
+# the first byte of a connection not being a RESP array ('*'), it assumes
+# a TLS ClientHello hit a plaintext listener and writes back non-TLS bytes
+# so the TLS handshake fails fast instead of hanging on the probe's own
+# timeout. Not a real Redis.
 FAKE_REDIS="$WORKDIR/fake-redis.js"
 cat >"$FAKE_REDIS" <<'EOF'
 const net = require("net");
 const scenario = process.argv[2];
+const expectedKey = process.argv[3];
 function parseCommand(buf) {
   if (buf[0] !== 0x2a) return null;
   const eol = buf.indexOf("\r\n");
@@ -110,7 +119,8 @@ const server = net.createServer((sock) => {
       } else if (name === "SELECT") {
         sock.write(scenario === "select-failed" ? "-ERR DB index is out of range\r\n" : "+OK\r\n");
       } else if (name === "GET") {
-        if (scenario === "ok") sock.write("$11\r\nmain-abc123\r\n");
+        if (cmd.args[1] !== expectedKey) sock.write("-ERR unexpected key\r\n");
+        else if (scenario === "ok") sock.write("$11\r\nmain-abc123\r\n");
         else if (scenario === "unsafe") sock.write("$9\r\nbad value\r\n");
         else if (scenario === "malformed") sock.write("#bad\r\n");
         else sock.write("$-1\r\n");
@@ -121,15 +131,16 @@ const server = net.createServer((sock) => {
 server.listen(0, "127.0.0.1", () => console.log("LISTENING " + server.address().port));
 EOF
 
-# start_fake_redis <scenario>: starts the server above in the background,
-# tracks its PID for cleanup, and sets FAKE_REDIS_PORT to the port it
-# bound to. A plain function call, not a $(...) command substitution: that
-# would run the SERVER_PIDS+=() append in a subshell, losing it once the
-# substitution's subshell exits.
+# start_fake_redis <scenario> [expected-key]: starts the server above in
+# the background, tracks its PID for cleanup, and sets FAKE_REDIS_PORT to
+# the port it bound to. expected-key defaults to the probe's default-
+# prefix key, "n8n:main_instance_leader". A plain function call, not a
+# $(...) command substitution: that would run the SERVER_PIDS+=() append
+# in a subshell, losing it once the substitution's subshell exits.
 start_fake_redis() {
-  local scenario="$1" outfile tries=0 line
-  outfile="$(mktemp -p "$WORKDIR")"
-  node "$FAKE_REDIS" "$scenario" >"$outfile" 2>&1 &
+  local scenario="$1" expected_key="${2:-n8n:main_instance_leader}" outfile tries=0 line
+  outfile="$(mktemp "$WORKDIR/XXXXXX")"
+  node "$FAKE_REDIS" "$scenario" "$expected_key" >"$outfile" 2>&1 &
   SERVER_PIDS+=("$!")
   while [ ! -s "$outfile" ] && [ "$tries" -lt 50 ]; do
     sleep 0.1
@@ -148,10 +159,12 @@ stop_last_server() {
   wait "${SERVER_PIDS[$last]}" 2>/dev/null || true
 }
 
-# run_probe <VAR=value>...: runs the extracted probe with the given env on
-# top of the current environment, printing its one line of output.
+# run_probe <VAR=value>...: runs the extracted probe in a clean
+# environment (only PATH, so node resolves, plus the given VAR=value
+# pairs), so an ambient QUEUE_BULL_REDIS_*/N8N_REDIS_KEY_PREFIX variable
+# in the calling shell can't change an unrelated case's outcome.
 run_probe() {
-  env "$@" node "$PROBE_JS"
+  env -i PATH="$PATH" "$@" node "$PROBE_JS"
 }
 
 # assert_probe <case-name> <expected-output> <VAR=value>...
@@ -178,6 +191,11 @@ assert_probe "TLS requested against a plaintext listener -> 'unverified tls-fail
 stop_last_server
 assert_probe "connection refused -> 'unverified connect-failed'" "unverified connect-failed" \
   QUEUE_BULL_REDIS_HOST=127.0.0.1 QUEUE_BULL_REDIS_PORT="$port"
+
+start_fake_redis ok "custom-prefix:main_instance_leader"; port="$FAKE_REDIS_PORT"
+assert_probe "N8N_REDIS_KEY_PREFIX reaches the GET key" "ok main-abc123" \
+  QUEUE_BULL_REDIS_HOST=127.0.0.1 QUEUE_BULL_REDIS_PORT="$port" N8N_REDIS_KEY_PREFIX=custom-prefix
+stop_last_server
 
 # ── Key value shapes ─────────────────────────────────────────────────────
 start_fake_redis empty; port="$FAKE_REDIS_PORT"
