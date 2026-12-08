@@ -118,11 +118,16 @@ release never becomes ready. `n8n_chart_version`'s own validation already
 requires chart major 2 or higher for every deployment (see "Moving from
 chart 1.x to 2.0" above), so `terraform plan` now unconditionally fails
 whenever `n8n_image_tag` reads as a version below `3.0` (a precondition on
-`helm_release.n8n`), with no exemption. For a custom image whose
-`n8n_image_tag` carries no version, `n8n_task_runner_image_tag` is checked
-instead, since that is where this module's docs tell you to put the
-underlying n8n version. An unset `n8n_image_tag` is never checked: the
-chart's own n8n 3.x `appVersion` applies.
+`helm_release.n8n`), with no exemption. For a custom image
+(`n8n_image_repository` set) whose `n8n_image_tag` carries no version, the
+check instead reads `n8n_task_runner_image_tag` — but only while task
+runners are enabled (`n8n_task_runners_enabled`, the default) and that
+input is itself set, since that is where this module's docs tell you to
+put the underlying n8n version. With task runners disabled, or
+`n8n_task_runner_image_tag` left null, an unversioned custom
+`n8n_image_tag` is not checked at all and the plan proceeds unverified. An
+unset `n8n_image_tag` is never checked either way: the chart's own n8n 3.x
+`appVersion` applies.
 
 ### Pruning needs `n8n_pruning_enabled`
 

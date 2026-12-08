@@ -106,6 +106,12 @@ locals {
     "EXECUTIONS_DATA_SAVE_ON_ERROR",
     "EXECUTIONS_DATA_SAVE_ON_PROGRESS",
     "EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS",
+    # Chart-rendered from executions.pruning.enabled (n8n_pruning_enabled,
+    # n8n.tf), unconditionally, same reasoning as the EXECUTIONS_DATA_SAVE_*
+    # names above: a caller duplicate through n8n_extra_env would otherwise
+    # reach the chart's own render failure (n8n.validateEnv) at apply time
+    # instead of this plan-time guard.
+    "EXECUTIONS_DATA_PRUNE",
     # Chart-rendered from redis.worker.timeout (values.yaml), gated only on
     # queueMode.enabled (always set here) with no per-setting guard, unlike
     # the three lockDuration/lockRenewTime/stalledInterval names covered by

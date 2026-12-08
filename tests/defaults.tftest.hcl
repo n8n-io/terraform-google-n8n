@@ -990,6 +990,18 @@ run "extra_env_rejects_queue_connection_name" {
   expect_failures = [var.n8n_extra_env]
 }
 
+run "extra_env_rejects_pruning_name" {
+  command = plan
+
+  variables {
+    n8n_extra_env = [
+      { name = "EXECUTIONS_DATA_PRUNE", value = "false" },
+    ]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
 run "extra_env_rejects_license_name" {
   command = plan
 
