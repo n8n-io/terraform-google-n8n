@@ -40,8 +40,9 @@ API][gateway-api-concepts]). An `Ingress` object can also only reference
 Services in its own namespace (checked as of 2026-10-05, [Kubernetes
 Ingress API reference][k8s-ingress-api]). The module has not moved yet
 because n8n's routing needs fit inside the classic Ingress API: one
-catch-all route plus five webhook-family prefixes in one namespace (see the
-contract doc).
+catch-all route plus the webhook-family prefixes (five prefix families plus
+the Slack and Telegram human-in-the-loop callback paths) in one namespace
+(see the contract doc).
 
 ## Before you set `create_ingress = false`
 

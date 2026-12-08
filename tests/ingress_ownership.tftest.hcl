@@ -176,8 +176,17 @@ run "route_prefixes_cover_every_webhook_family_path" {
   assert {
     condition = toset(output.n8n_webhook_route_prefixes) == toset([
       "/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp",
+      "/webhook-waiting-slack", "/webhook-waiting-telegram",
     ])
-    error_message = "n8n_webhook_route_prefixes must include every documented webhook-family route."
+    error_message = "n8n_webhook_route_prefixes must include every documented webhook-family route, the Slack and Telegram human-in-the-loop callbacks included."
+  }
+
+  assert {
+    condition = alltrue([
+      for path in ["/webhook-waiting-slack", "/webhook-waiting-telegram"] :
+      contains(output.n8n_webhook_route_prefixes, path)
+    ])
+    error_message = "The Slack and Telegram human-in-the-loop callbacks need their own entries: /webhook-waiting does not match /webhook-waiting-slack or /webhook-waiting-telegram under GKE's whole-path-element Prefix matching."
   }
 
   assert {
@@ -499,7 +508,7 @@ run "aliases_get_a_full_ingress_rule_each_alongside_the_canonical_host" {
   assert {
     condition = alltrue([
       for r in kubernetes_ingress_v1.n8n[0].spec[0].rule :
-      toset([for p in r.http[0].path : p.path]) == toset(["/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp", "/"])
+      toset([for p in r.http[0].path : p.path]) == toset(["/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp", "/webhook-waiting-slack", "/webhook-waiting-telegram", "/"])
     ])
     error_message = "Every ingress rule (canonical and alias) must carry the identical webhook/main route set."
   }

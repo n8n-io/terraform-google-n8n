@@ -249,12 +249,14 @@ test from.
 
 1. Apply `examples/split-ingress` with `create_ingress = false`.
 2. From a public network path, confirm the public ingress serves only the
-   five webhook route families (`/webhook`, `/webhook-waiting`, `/form`,
-   `/form-waiting`, `/mcp`) and returns no route to the main editor service
-   (a request to `/` on the public address should not reach `n8n-main`).
+   seven webhook route families (`/webhook`, `/webhook-waiting`, `/form`,
+   `/form-waiting`, `/mcp`, `/webhook-waiting-slack`,
+   `/webhook-waiting-telegram`) and returns no route to the main editor
+   service (a request to `/` on the public address should not reach
+   `n8n-main`).
 3. From a private network path (VPN/interconnect/bastion reaching the
    internal load balancer), confirm the internal ingress serves the same
-   five webhook families **and** the main editor route (`/`).
+   seven webhook families **and** the main editor route (`/`).
 4. Verify the private host's certificate with a client that trusts its CA,
    without skipping TLS verification. Confirm port 80 does not serve the
    application or an HTTP redirect; the private Ingress is HTTPS-only.

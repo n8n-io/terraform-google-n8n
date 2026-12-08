@@ -6,7 +6,8 @@ Memorystore, and GCS, but this example owns ingress, DNS, and TLS entirely
 outputs). Two separate GKE Ingress objects split the surface:
 
 - **Public** (`gce` class, global external IP): webhook families only
-  (`/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp`). No
+  (`/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp`,
+  `/webhook-waiting-slack`, `/webhook-waiting-telegram`). No
   editor/API route, so the editor is never reachable from the public
   hostname.
 - **Private** (`gce-internal` class, regional internal IP): editor/API
@@ -41,7 +42,7 @@ routing the same way it changes the module's built-in managed ingress.
 | `kubectl_manifest.backendconfig_public`, `kubectl_manifest.backendconfig_private` | Health check (both) plus session affinity (private only, for the editor's WebSocket/push connections). |
 | `kubectl_manifest.public_managed_certificate` | Google-managed certificate for the public host. |
 | `kubernetes_secret_v1.private_tls` | Caller-supplied TLS Secret for the private host; see "TLS" below. |
-| `kubernetes_ingress_v1.public` | Public `gce`-class Ingress on `public_webhook_fqdn`: the five webhook families only, no editor/API route. |
+| `kubernetes_ingress_v1.public` | Public `gce`-class Ingress on `public_webhook_fqdn`: the seven webhook families only, no editor/API route. |
 | `kubernetes_ingress_v1.private` | Private `gce-internal`-class Ingress on `n8n_fqdn`: editor/API catch-all plus the same webhook families, using the caller-supplied TLS Secret. |
 
 All three Services set `cloud.google.com/neg` to `{"ingress":true}` and ignore the `cloud.google.com/neg-status` annotation that GKE writes. Without this, a re-apply removes both annotations and the Ingresses stop syncing. If you copy these Services for a GKE Gateway instead of an Ingress, drop the Ingress-only annotations; see [`docs/ingress-options.md`](../../docs/ingress-options.md#switching-an-existing-deployment-destroys-module-owned-ingress-resources).

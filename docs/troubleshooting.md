@@ -414,7 +414,8 @@ traffic, even though the deployment otherwise works.
 
 A hand-built ingress (`create_ingress = false`) routed one or more of
 `n8n_webhook_route_prefixes` (`/webhook`, `/webhook-waiting`, `/form`,
-`/form-waiting`, `/mcp`) to `n8n_main_service_name` instead of
+`/form-waiting`, `/mcp`, `/webhook-waiting-slack`, `/webhook-waiting-telegram`)
+to `n8n_main_service_name` instead of
 `n8n_webhook_service_name`, defeating the point of dedicated webhook
 processor pods, see
 [Ingress route ownership](./customer-managed-infrastructure.md#ingress-route-ownership).

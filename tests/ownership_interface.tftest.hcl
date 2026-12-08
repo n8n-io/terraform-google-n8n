@@ -627,7 +627,8 @@ run "service_and_route_outputs_are_stable" {
   assert {
     condition = toset(output.n8n_webhook_route_prefixes) == toset([
       "/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp",
+      "/webhook-waiting-slack", "/webhook-waiting-telegram",
     ])
-    error_message = "n8n_webhook_route_prefixes must include every documented webhook-family route."
+    error_message = "n8n_webhook_route_prefixes must include every documented webhook-family route, the Slack and Telegram human-in-the-loop callbacks included."
   }
 }

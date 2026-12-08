@@ -569,11 +569,30 @@ locals {
   # derives from.
   effective_gcs_bucket_name = var.create_gcs_bucket ? google_storage_bucket.n8n[0].name : var.existing_gcs_bucket_name
 
-  # Stable service and route contract exposed for customer-managed ingress.
-  # These are the n8n Helm chart's fixed service names/port for the release
-  # name "n8n" (see helm_release.n8n in n8n.tf); the full route/backend fix-up
-  # (webhook-waiting, form, form-waiting, mcp) lands in the ingress ownership
-  # task section.
+  # Paths that must reach the webhook processors rather than the mains: the
+  # five endpoint families n8n disables on the main pods when production
+  # webhooks are off (packages/cli/src/abstract-server.ts, the
+  # `if (this.webhooksEnabled)` block), plus two fixed callback paths.
+  #
+  # The Slack and Telegram human-in-the-loop callbacks are NOT sub-paths of
+  # /webhook-waiting. The same block registers them by appending a suffix to
+  # the endpoint name with no slash (-slack and -telegram,
+  # packages/core/src/utils/hitl-callback-reference.ts), from n8n 2.32.0,
+  # giving /webhook-waiting-slack and /webhook-waiting-telegram. A Prefix
+  # rule for /webhook-waiting matches whole path elements only under GKE's
+  # Ingress controller, so each callback needs its own entry or it falls
+  # through to the catch-all and n8n-main answers 404 (terraform-aws-n8n#211).
+  #
+  # So this list is not only the five prefix families: n8n also registers
+  # fixed-path routes in that block. When bumping the n8n chart or image,
+  # re-read the whole block for new routes rather than assuming the five
+  # families cover them. Nothing automated compares this list to n8n.
+  #
+  # Append new entries at the end. The list is exposed as the
+  # n8n_webhook_route_prefixes output, so reordering it moves entries a
+  # caller may read by position. Order does not affect routing: no entry
+  # matches a path another entry matches, and the "/" catch-all is declared
+  # after this list in n8n.tf.
   effective_main_service_name    = "n8n-main"
   effective_webhook_service_name = "n8n-webhook-processor"
   effective_service_port         = 5678
@@ -584,6 +603,8 @@ locals {
     "/form",
     "/form-waiting",
     "/mcp",
+    "/webhook-waiting-slack",
+    "/webhook-waiting-telegram",
   ]
 
   # Additional ingress hosts: canonical hostname first, then every configured

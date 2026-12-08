@@ -21,10 +21,10 @@ still computes the same route/port outputs a managed ingress would consume:
 | --- | --- |
 | `n8n_kube_namespace` | Namespace the `VirtualService` and any Istio-specific Service references target |
 | `n8n_main_service_name` | Backend for the editor/API catch-all route |
-| `n8n_webhook_service_name` | Backend for the five webhook-family routes |
+| `n8n_webhook_service_name` | Backend for the seven webhook-family routes |
 | `n8n_service_port` | Port both Services listen on (`http.port` in the `VirtualService`'s `route.destination`) |
 | `n8n_main_route_prefixes` | Prefixes that must route to `n8n_main_service_name` |
-| `n8n_webhook_route_prefixes` | Prefixes that must route to `n8n_webhook_service_name`: `/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp` |
+| `n8n_webhook_route_prefixes` | Prefixes that must route to `n8n_webhook_service_name`: `/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp`, `/webhook-waiting-slack`, `/webhook-waiting-telegram` |
 | `n8n_ingress_hosts` | Every hostname (canonical `n8n_fqdn` plus any `n8n_additional_domains`) the caller-managed routing must serve |
 
 Because these are the same outputs `examples/split-ingress` builds a
@@ -38,7 +38,10 @@ CRD kind differs.
 A `VirtualService`'s `http.match` list is evaluated in order, first match
 wins. Whether you expose one host or split public/private the way
 `examples/split-ingress` does, **list every webhook-family prefix before any
-catch-all route**:
+catch-all route**. The Slack and Telegram human-in-the-loop callbacks
+(`/webhook-waiting-slack`, `/webhook-waiting-telegram`) are separate paths,
+not sub-paths of `/webhook-waiting`, so n8n serves each on that one path
+only and the examples match them with `exact`, not `prefix`:
 
 ```yaml
 http:
@@ -48,6 +51,8 @@ http:
       - uri: { prefix: /form }
       - uri: { prefix: /form-waiting }
       - uri: { prefix: /mcp }
+      - uri: { exact: /webhook-waiting-slack }
+      - uri: { exact: /webhook-waiting-telegram }
     route:
       - destination:
           host: <n8n_webhook_service_name>.<n8n_kube_namespace>.svc.cluster.local

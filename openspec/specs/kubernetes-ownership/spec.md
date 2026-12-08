@@ -141,7 +141,7 @@ The module SHALL accept a non-null list of additional hostnames, normalize case,
 
 #### Scenario: Alias has complete routing and TLS
 - **WHEN** an alias is supplied with managed ingress and Google-managed TLS
-- **THEN** canonical and alias rules SHALL include the five webhook families and main catch-all
+- **THEN** canonical and alias rules SHALL include every webhook-family route (the five prefix families plus the Slack and Telegram human-in-the-loop callback paths) and main catch-all
 - **AND** the ManagedCertificate SHALL include both names
 - **AND** configured module-owned Cloud DNS SHALL include both records
 
@@ -171,7 +171,7 @@ The repository SHALL provide a runnable and mock-tested example with public webh
 
 #### Scenario: Public endpoint cannot route to editor
 - **WHEN** the split-ingress example is planned
-- **THEN** its public ingress SHALL route only the five webhook families to webhook processors
+- **THEN** its public ingress SHALL route only the webhook-family routes (the five prefix families plus the Slack and Telegram human-in-the-loop callback paths) to webhook processors
 - **AND** it SHALL contain no main-service backend or catch-all path
 
 #### Scenario: Private editor routing is complete
