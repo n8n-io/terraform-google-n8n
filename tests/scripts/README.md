@@ -109,6 +109,22 @@ Adding a new count-gated resource? Add its enabling switch to
 `tests/checkov/opt-in.tfvars` and its resource address to this script's
 `REQUIRED_OPT_IN_RESOURCES`, or the opt-in pass silently stops reaching it.
 
+## Leader-probe regression test (`test-leader-probe.sh`)
+
+`test-leader-probe.sh` is a separate, offline regression test for the Redis
+leader probe the "Main topology" check below runs inside a main pod (see
+[What it covers](#what-it-covers)). It extracts the probe's exact JS from
+`smoke-test.sh`'s heredoc, so it tracks the real code instead of a copy that
+could silently drift from it, and drives it against a small fake RESP2
+server on `127.0.0.1` covering every response and configuration path: a
+present key (plain, and with `AUTH`/`SELECT` accepted), an empty key, a key
+value with unsafe characters, `AUTH` and `SELECT` rejected, a malformed
+reply, a TLS handshake against a plaintext listener, a refused connection,
+and the `*_FILE`/cluster-mode config short-circuits. No `kubectl`, no live
+Redis, no credentials; needs `node` on `PATH`. CI runs every
+`tests/scripts/test-*.sh` in the `chart-render` job, and `task
+script-tests` runs the same loop locally.
+
 ## Version-currency reports (`check-version-drift.sh`, `check-helm-chart-coverage.sh`, `chart-values-diff.sh`)
 
 Report-only; none of these three write or bump a pin. See
