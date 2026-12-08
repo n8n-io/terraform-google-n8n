@@ -108,5 +108,14 @@ resource "kubernetes_ingress_v1" "private" {
     }
   }
 
-  depends_on = [kubernetes_secret_v1.private_tls]
+  # The internal ALB's forwarding rule holds both the regional static IP and
+  # a slot in the proxy-only subnet until GKE finishes removing it, which
+  # happens when this Ingress is destroyed. Depending on both makes Terraform
+  # destroy the Ingress (and wait for that cleanup) before it tries to delete
+  # either, instead of failing with resourceInUseByAnotherResource.
+  depends_on = [
+    kubernetes_secret_v1.private_tls,
+    google_compute_address.private,
+    google_compute_subnetwork.proxy_only,
+  ]
 }
