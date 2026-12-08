@@ -1009,6 +1009,13 @@ run "extra_env_accepts_license_cert_name_without_cert_secret_ref" {
   command = plan
 
   variables {
+    # A synthetic placeholder, not a real chart: it exists only to satisfy
+    # n8n_worker_pools's own chart-prerelease precondition (locals.tf's
+    # n8n_worker_pools_chart_verified gate) so the pool extra_env assertion
+    # below can run too; no chart build renders queueMode.workerGroups on
+    # the chart 2.0 env model yet (examples/worker-pools's own README). This
+    # run asserts N8N_LICENSE_CERT's reservation state, not any worker-pools
+    # chart behavior.
     n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_extra_env = [
       { name = "N8N_LICENSE_CERT", value = "caller-managed-cert" },
