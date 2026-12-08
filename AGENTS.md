@@ -197,10 +197,11 @@ file. Use `command = plan` unless you specifically need apply semantics.
   attributes the mock provider cannot know ahead of a real apply: Cloud
   SQL's private IP, Memorystore's host/port/auth string, the Workload
   Identity service account's email, and the GCS HMAC access ID (all
-  genuinely computed by Google Cloud), plus every module-managed Kubernetes
-  Secret's `metadata` (the kubernetes provider's `metadata` block mixes set
-  and computed sub-fields, so the mock shows the whole block unknown even
-  though `name` was set in config). `tests/helm-render.tftest.hcl` (root and
+  genuinely computed by Google Cloud), plus the `metadata` of each
+  module-managed Kubernetes Secret the values map references (the
+  kubernetes provider's `metadata` block mixes set and computed sub-fields,
+  so the mock shows the whole block unknown even though `name` was set in
+  config). `tests/helm-render.tftest.hcl` (root and
   `examples/small`/`examples/medium`) shows the way round it:
   `override_resource` (`override_during = plan`) on each of those, which
   makes the planned `values` known. That file exists to feed
