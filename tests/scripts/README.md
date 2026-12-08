@@ -66,10 +66,10 @@ cluster, and no cloud credentials:
 tests/scripts/check-n8n-chart.sh
 ```
 
-Chart 2.0 shipped as the tagged n8n-hosting release
-[`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0). To
-develop or verify against a local chart checkout instead of the pinned OCI
-registry tag (a chart PR branch, for example), set `N8N_CHART_DIR` to that
+Chart 2.0 is unreleased at the time this script targets it (the current
+state of n8n-hosting `main`, past the latest tag). To develop or verify
+against a local chart checkout instead of the pinned OCI registry tag, set
+`N8N_CHART_DIR` to that
 checkout's `charts/n8n` directory; the script prints a loud notice and skips
 the registry pull, but still enforces the `CHART_VERSION`-vs-`variables.tf`
 guard:
@@ -82,52 +82,6 @@ This proves the chart renders these value fragments the way the module
 assumes; it is not a live Helm upgrade or a proof of runtime behavior, and it
 does not exercise the module's own Terraform expressions (covered by the
 mocked plan-time `terraform test` suite at the module root).
-
-## Module values render check (`check-helm-render.sh`)
-
-`check-helm-render.sh` renders the Helm values the module actually sends to
-`helm_release.n8n` (`local.n8n_helm_values`, `n8n.tf`) against the chart
-version that release pins, with `helm template`. It matters because chart
-2.0's values schema is strict: a retired, misspelt or misplaced key fails the
-apply, and an ordinary mocked plan leaves the values unknown (see the
-chart-rendering section above's mock-provider caveat, and `AGENTS.md`'s
-"Known mock provider limitations"). Each target below has its own
-`tests/helm-render.tftest.hcl` that pins everything the values map reads that
-would otherwise be unknown, which makes the planned `values` known:
-Cloud SQL's private IP, Memorystore's host/port/auth string, the Workload
-Identity service account's email, the GCS HMAC access ID, and every
-module-managed Secret's metadata, all via `override_resource`
-(`override_during = plan`). The script renders every run in the file, and
-fails a run whose values are still unknown:
-
-```bash
-tests/scripts/check-helm-render.sh
-```
-
-Targets:
-
-- **The module root** is where coverage lives: one run per group of inputs
-  that adds, removes or reshapes keys (single main, caller-managed Secrets
-  and database, the offline license certificate, Memorystore TLS and AUTH,
-  external Redis, the execution concurrency limit and pruning toggle, task
-  runner options, custom image and pod options, and observability/Secret
-  Manager integrations). **When you add a branch to the values map, add its
-  inputs to the run whose theme fits, or a new run.**
-- **`examples/small` and `examples/medium`** check that a real caller's
-  wiring renders, addressing the overrides through `module.n8n` (a parent's
-  `run` blocks can target a child module's internal resources for
-  `override_resource`, even though they cannot assert on them directly). The
-  other examples are not targets on purpose: they add no value shapes the
-  root runs don't already render.
-
-It proves the values render; it says nothing about whether a cluster accepts
-the objects. It also can't catch a typo the chart's schema doesn't check: env
-var names under `env.*` (only their format is checked), or the contents of
-`extraVolumes`, `dnsConfig`, `podAnnotations` and the KEDA trigger `metadata`.
-The plan-time asserts on the module's locals cover those.
-
-Set `N8N_CHART_DIR` to render every target against a local chart checkout
-instead of pulling the pinned version, the same as `check-n8n-chart.sh` above.
 
 ## Two-pass checkov security baseline (`check-checkov.sh`)
 
@@ -210,7 +164,7 @@ Requires `helm` and `python3` on `PATH`. No Google Cloud credentials.
 | Namespace exists | The configured namespace is present |
 | Main / worker / webhook-processor pod health | Each deployment is at the expected ready replica count |
 | Task runner sidecar (workers) | Runner sidecar is present on worker pods and connected to the broker |
-| Main topology | Detects single-main vs multi-main from the chart-rendered `N8N_MULTI_MAIN_SETUP_ENABLED` entry on the `n8n-main` Deployment spec. Multi-main: the flag is `true` in the pod, and n8n's leader key (`<prefix>:main_instance_leader`) is read from Redis inside a main pod with `kubectl exec` and the `node` binary n8n runs on (the password never reaches your machine or the output), since the "Leader is now this instance" log line is logged once, at takeover, and scrolls out of any `--tail` window on a long-running deployment. Single-main: the flag is off (or staged by `n8n_main_leader_election_enabled`), the main HPA is 1/1 (or 1 replica without a module HPA), the strategy is `Recreate`, and no main PDB exists (the chart renders none at one replica) |
+| Main topology | Detects single-main vs multi-main from the chart-rendered `N8N_MULTI_MAIN_SETUP_ENABLED` entry on the `n8n-main` Deployment spec. Multi-main: the flag is `true` in the pod and leadership activity shows in main logs. Single-main: the flag is off (or staged by `n8n_main_leader_election_enabled`), the main HPA is 1/1 (or 1 replica without a module HPA), the strategy is `Recreate`, and no main PDB exists (the chart renders none at one replica) |
 | Autoscalers | KEDA `ScaledObject` (workers, queue-depth) and HPAs (main, webhook-processor) |
 | Redis connectivity | Worker pods see `QUEUE_BULL_REDIS_HOST` and queue-related log activity |
 | HTTPS reachability | `/healthz` returns HTTP 200 over the ALB hostname |

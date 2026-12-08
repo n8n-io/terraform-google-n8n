@@ -362,11 +362,6 @@ the render outright, naming the key, rather than silently ignoring it:
   itself deciding whether Python runs; see
   [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
 
-`tests/scripts/check-helm-render.sh` (CI's `helm-render` job) renders this
-module's effective Helm values with `helm template` against the pinned
-chart, so a retired or misspelt key fails there before it reaches a live
-apply.
-
 ## Google provider floor raised to ~> 8.0
 
 **Breaking, every caller of the root module:** the `google` and `google-beta`

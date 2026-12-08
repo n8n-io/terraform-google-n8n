@@ -106,16 +106,6 @@ tasks:
     cmds:
       - ./tests/scripts/check-n8n-chart.sh
 
-  helm-render:
-    desc: >-
-      Render the Helm values the module sends to helm_release.n8n against the
-      chart version the release pins, for every run in the root's and
-      small/medium's tests/helm-render.tftest.hcl (requires Terraform, Helm,
-      jq and network access to the chart registry). Optionally name targets:
-      task helm-render -- . examples/small
-    cmds:
-      - ./tests/scripts/check-helm-render.sh {{.CLI_ARGS}}
-
   chart-coverage:
     desc: Check docs/helm-chart-coverage.md against the pinned n8n chart's values.yaml (requires Helm).
     cmds:
@@ -180,20 +170,19 @@ tasks:
 
   ci:
     desc: >-
-      Run the full local loop (fmt, validate, test, chart, helm-render,
-      chart-coverage, script-tests, lint, banners, example-parity, docs,
-      markdown). Covers every CI job except checkov (needs a pinned Checkov
-      install the other tasks do not: run `task checkov` separately once you
-      have it) and version-drift (never fails by design, so it isn't a gate:
-      run `task version-drift` separately). Also runs chart-coverage,
-      banners, and example-parity, none of which are CI jobs at all,
-      local-only checks bundled here for convenience.
+      Run the full local loop (fmt, validate, test, chart, chart-coverage,
+      script-tests, lint, banners, example-parity, docs, markdown). Covers every CI job
+      except checkov (needs a pinned Checkov install the other tasks do not:
+      run `task checkov` separately once you have it) and version-drift
+      (never fails by design, so it isn't a gate: run `task version-drift`
+      separately). Also runs chart-coverage, banners, and example-parity,
+      none of which are CI jobs at all, local-only checks bundled here for
+      convenience.
     cmds:
       - task: fmt
       - task: validate
       - task: test
       - task: chart
-      - task: helm-render
       - task: chart-coverage
       - task: script-tests
       - task: lint

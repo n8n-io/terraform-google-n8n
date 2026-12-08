@@ -155,14 +155,6 @@ Concretely, in this repo:
 - **`tests/scripts/check-n8n-chart.sh`** (`chart-render` job) renders the
   pinned n8n Helm chart with a synthetic values fixture and asserts on the
   output, using a pinned Helm CLI version. No credentials, no cluster.
-- **`tests/scripts/check-helm-render.sh`** (`helm-render` job) renders the
-  Helm values the module actually sends to `helm_release.n8n`
-  (`local.n8n_helm_values`, `n8n.tf`) against the chart version that release
-  pins, for every run in the root's and `examples/small`/`examples/medium`'s
-  `tests/helm-render.tftest.hcl`: it lifts each run's planned values out of
-  `terraform test -verbose -json` and runs `helm template` on them. Chart
-  2.0's values schema is strict (`additionalProperties: false`), so a
-  retired, misspelt or misplaced key fails here instead of at apply.
 
 ### 2. Unit + integration tests via `terraform test`
 
@@ -191,21 +183,12 @@ file. Use `command = plan` unless you specifically need apply semantics.
 
 #### Known mock provider limitations
 
-- **`helm_release.values` is unknown at plan time**, even when it is set
-  directly in config (a locally-computed `yamlencode(merge({...}))` block,
-  not left to any provider default). The values map reads a few attributes
-  the mock provider cannot know ahead of a real apply: Cloud SQL's private
-  IP, Memorystore's host/port/auth string, the Workload Identity service
-  account's email, and the GCS HMAC access ID (all genuinely computed by
-  Google Cloud), plus every module-managed Kubernetes Secret's `metadata`
-  (the kubernetes provider's `metadata` block mixes set and computed
-  sub-fields, so the mock shows the whole block unknown even though `name`
-  was set in config). `tests/helm-render.tftest.hcl` (root and
-  `examples/small`/`examples/medium`) shows the way round it:
-  `override_resource` (`override_during = plan`) on each of those, which
-  makes the planned `values` known. That file exists to feed
-  `tests/scripts/check-helm-render.sh`, not to assert on values directly in
-  a `command = plan` test elsewhere.
+- **`helm_release.values` is unknown at plan time.** The `values` argument is
+  a locally-computed `yamlencode()` block, but because it belongs to a
+  resource that depends on `kubernetes_namespace` (whose attributes are
+  `(known after apply)` under the mock provider), the whole resource,
+  including its inputs, is deferred. You cannot assert on Helm values
+  content in `command = plan` tests.
 - **Computed nested blocks are empty under mocks.** For example
   `google_container_cluster.master_auth` is an empty list under the mock
   provider, so `master_auth[0].cluster_ca_certificate` must be guarded with

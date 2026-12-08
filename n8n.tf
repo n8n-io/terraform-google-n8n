@@ -227,12 +227,25 @@ resource "kubernetes_secret" "n8n_s3" {
 }
 
 # ── Helm release ──────────────────────────────────────────────────────────────
-# tests/scripts/check-helm-render.sh renders this resource's planned `values`
-# against the pinned chart for every run in tests/helm-render.tftest.hcl.
-# Adding a branch to the merge() below? Add its inputs to the run whose theme
-# fits, or a new run, so the branch is actually rendered too.
-locals {
-  n8n_helm_values = merge({
+
+resource "helm_release" "n8n" {
+  name       = "n8n"
+  repository = var.n8n_chart_repository
+  chart      = "n8n"
+  version    = var.n8n_chart_version
+  namespace  = local.effective_namespace
+  wait       = true
+  timeout    = var.n8n_helm_timeout
+  # n8n_helm_atomic defaults to false: an automatic rollback restores the
+  # previous Kubernetes objects but never the database, so once a newer n8n
+  # has migrated it, rolling back can start the older n8n against a schema
+  # it cannot run on (see docs/upgrading-n8n.md#rolling-back).
+  # cleanup_on_fail stays false regardless: run before a rollback, it would
+  # delete objects the rolled-back release's Deployments still reference.
+  atomic          = var.n8n_helm_atomic
+  cleanup_on_fail = false
+
+  values = [yamlencode(merge({
     # Ownership-neutral (D7): a direct n8n_license_key wraps into the
     # module-managed kubernetes_secret.n8n_license; a caller-supplied
     # n8n_license_key_secret_ref is referenced as-is and creates no managed
@@ -892,27 +905,7 @@ locals {
     # templates (chart 1.16.0 _helpers.tpl "n8n.podLabels"). Omitted when
     # unset so an unconfigured module renders unchanged values.
     local.n8n_pod_labels_values,
-  )
-}
-
-resource "helm_release" "n8n" {
-  name       = "n8n"
-  repository = var.n8n_chart_repository
-  chart      = "n8n"
-  version    = var.n8n_chart_version
-  namespace  = local.effective_namespace
-  wait       = true
-  timeout    = var.n8n_helm_timeout
-  # n8n_helm_atomic defaults to false: an automatic rollback restores the
-  # previous Kubernetes objects but never the database, so once a newer n8n
-  # has migrated it, rolling back can start the older n8n against a schema
-  # it cannot run on (see docs/upgrading-n8n.md#rolling-back).
-  # cleanup_on_fail stays false regardless: run before a rollback, it would
-  # delete objects the rolled-back release's Deployments still reference.
-  atomic          = var.n8n_helm_atomic
-  cleanup_on_fail = false
-
-  values = [yamlencode(local.n8n_helm_values)]
+  ))]
 
   lifecycle {
     precondition {

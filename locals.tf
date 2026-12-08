@@ -56,64 +56,56 @@ locals {
   # prefix below. Keep in sync with the env.shared merge in n8n.tf and the
   # chart values the module sets (database/redis/s3/multiMain/license/
   # secretRefs/editor/webhook).
-  # Each name below is tagged [chart] when the chart's own
-  # n8n.chartEnv/n8n.secretEnv helpers (templates/_env.tpl) also compute it
-  # and fail the render on a duplicate, independent of this list, or
-  # [module] when only this guard protects it (the chart would silently
-  # accept and ignore, or accept and use, a caller's value). Verified by
-  # reading templates/_env.tpl against the pinned chart version
-  # (n8n_chart_version, variables.tf); re-check on a chart bump with
-  # tests/scripts/check-helm-render.sh / check-n8n-chart.sh.
   n8n_managed_env_names = concat([
     # Set by the module in env.shared or the n8n secret.
-    "N8N_ENCRYPTION_KEY",                     # [chart]
-    "N8N_LOG_LEVEL",                          # [module]
-    "N8N_LOG_OUTPUT",                         # [module]
-    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS",  # [module]
-    "N8N_METRICS",                            # [module]
-    "N8N_REINSTALL_MISSING_PACKAGES",         # [module]
-    "N8N_COMMUNITY_PACKAGES_PREVENT_LOADING", # [module]
+    "N8N_ENCRYPTION_KEY",
+    "N8N_LOG_LEVEL",
+    "N8N_LOG_OUTPUT",
+    "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS",
+    "N8N_METRICS",
+    "N8N_REINSTALL_MISSING_PACKAGES",
+    "N8N_COMMUNITY_PACKAGES_PREVENT_LOADING",
     # WEBHOOK_URL is deliberately absent: it is in n8n_deprecated_env_names.
-    "N8N_WEBHOOK_URL",                         # [chart] (webhook.enabled)
-    "N8N_TEMPLATES_ENABLED",                   # [module]
-    "N8N_PERSONALIZATION_ENABLED",             # [module]
-    "N8N_OTEL_ENABLED",                        # [module]
-    "N8N_OTEL_EXPORTER_OTLP_ENDPOINT",         # [module]
-    "N8N_OTEL_EXPORTER_OTLP_HEADERS",          # [module]
-    "N8N_OTEL_EXPORTER_SERVICE_NAME",          # [module]
-    "N8N_OTEL_TRACES_SAMPLE_RATE",             # [module]
-    "N8N_OTEL_TRACES_INCLUDE_NODE_SPANS",      # [module]
-    "N8N_OTEL_TRACES_INJECT_OUTBOUND",         # [module]
-    "N8N_OTEL_TRACES_PRODUCTION_ONLY",         # [module]
-    "N8N_LOG_STREAMING_MANAGED_BY_ENV",        # [module]
-    "N8N_LOG_STREAMING_DESTINATIONS",          # [module]
-    "N8N_DISABLED_MODULES",                    # [module]
-    "N8N_EXTERNAL_SECRETS_UPDATE_INTERVAL",    # [module]
-    "N8N_CUSTOM_EXTENSIONS",                   # [module]
-    "N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN", # [module]
-    "N8N_EXECUTION_DATA_STORAGE_MODE",         # [module]
-    "NODE_EXTRA_CA_CERTS",                     # [module]
+    "N8N_WEBHOOK_URL",
+    "N8N_TEMPLATES_ENABLED",
+    "N8N_PERSONALIZATION_ENABLED",
+    "N8N_OTEL_ENABLED",
+    "N8N_OTEL_EXPORTER_OTLP_ENDPOINT",
+    "N8N_OTEL_EXPORTER_OTLP_HEADERS",
+    "N8N_OTEL_EXPORTER_SERVICE_NAME",
+    "N8N_OTEL_TRACES_SAMPLE_RATE",
+    "N8N_OTEL_TRACES_INCLUDE_NODE_SPANS",
+    "N8N_OTEL_TRACES_INJECT_OUTBOUND",
+    "N8N_OTEL_TRACES_PRODUCTION_ONLY",
+    "N8N_LOG_STREAMING_MANAGED_BY_ENV",
+    "N8N_LOG_STREAMING_DESTINATIONS",
+    "N8N_DISABLED_MODULES",
+    "N8N_EXTERNAL_SECRETS_UPDATE_INTERVAL",
+    "N8N_CUSTOM_EXTENSIONS",
+    "N8N_LICENSE_DETACH_FLOATING_ON_SHUTDOWN",
+    "N8N_EXECUTION_DATA_STORAGE_MODE",
+    "NODE_EXTRA_CA_CERTS",
     # Redis command-channel prefix (task 7.1), synchronized with the chart's
     # redis.prefix (Bull queue keys, set unconditionally as "" or the
     # supplied value in n8n.tf) via var.redis_key_prefix. Emitted only when
     # var.redis_key_prefix is non-null (see the env.shared merge in n8n.tf).
-    "N8N_REDIS_KEY_PREFIX", # [module] (the chart derives QUEUE_BULL_PREFIX from redis.prefix itself; it never reads this name)
+    "N8N_REDIS_KEY_PREFIX",
     # Community registry and security-related runtime controls (task 15),
     # emitted only when their respective input is non-null (see the
     # env.shared merge in n8n.tf).
-    "N8N_COMMUNITY_PACKAGES_REGISTRY",                  # [module]
-    "N8N_UNVERIFIED_PACKAGES_ENABLED",                  # [module]
-    "N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES", # [module]
-    "N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES",             # [module]
+    "N8N_COMMUNITY_PACKAGES_REGISTRY",
+    "N8N_UNVERIFIED_PACKAGES_ENABLED",
+    "N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES",
+    "N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES",
     # Rendered by the chart from executions.data (n8n_executions_data_save_*
     # in variables.tf via local.n8n_executions_data). Reserved even though
     # the module already sets a value for each (rather than leaving them
     # unset when at their default), since env.shared would otherwise
     # silently override the caller's chosen save policy.
-    "EXECUTIONS_DATA_SAVE_ON_SUCCESS",        # [chart] (main, worker)
-    "EXECUTIONS_DATA_SAVE_ON_ERROR",          # [chart] (main, worker)
-    "EXECUTIONS_DATA_SAVE_ON_PROGRESS",       # [chart] (main, worker)
-    "EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS", # [chart] (main, worker)
+    "EXECUTIONS_DATA_SAVE_ON_SUCCESS",
+    "EXECUTIONS_DATA_SAVE_ON_ERROR",
+    "EXECUTIONS_DATA_SAVE_ON_PROGRESS",
+    "EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS",
     # Chart-rendered from redis.worker.timeout (values.yaml), gated only on
     # queueMode.enabled (always set here) with no per-setting guard, unlike
     # the three lockDuration/lockRenewTime/stalledInterval names covered by
@@ -121,41 +113,33 @@ locals {
     # duplicate would fail the chart's own render (n8n.validateEnv) rather
     # than silently override it. n8n_graceful_shutdown_timeout is the
     # supported way to change this value.
-    "N8N_GRACEFUL_SHUTDOWN_TIMEOUT", # [chart]
+    "N8N_GRACEFUL_SHUTDOWN_TIMEOUT",
     # Rendered by the chart from module values (identity, topology, storage,
     # license, editor/webhook URLs). DB_*, QUEUE_*, N8N_RUNNERS_*,
     # N8N_EXTERNAL_STORAGE_S3_*, N8N_MULTI_MAIN_*, and AWS_* are covered by
-    # n8n_managed_env_prefixes ([chart]: every one of those prefixed names
-    # this module could collide with is itself chart-computed in
-    # templates/_env.tpl). N8N_HOST/N8N_PORT/N8N_PROTOCOL are not
+    # n8n_managed_env_prefixes. N8N_HOST/N8N_PORT/N8N_PROTOCOL are not
     # reserved here: chart 2.0 no longer reads N8N_HOST/N8N_PROTOCOL at all
     # (n8n builds its public URLs from editor.url/webhook.url instead, both
     # always set by this module), and N8N_PORT is covered by the N8N_PORT
     # entry below.
-    "EXECUTIONS_MODE",                      # [chart]
-    "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS", # [module] (an n8n runtime setting with no chart-side computation at all)
-    "N8N_DEFAULT_BINARY_DATA_MODE",         # [chart] (overrideOnly, s3.enabled)
-    "N8N_LICENSE_ACTIVATION_KEY",           # [chart]
+    "EXECUTIONS_MODE",
+    "OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS",
+    "N8N_DEFAULT_BINARY_DATA_MODE",
+    "N8N_LICENSE_ACTIVATION_KEY",
     # Always chart-rendered from service.port (templates/_env.tpl), on every
     # n8n process including workers (chart 2.0, n8n-hosting#250).
-    "N8N_PORT", # [chart]
+    "N8N_PORT",
     # Always chart-rendered from editor.url (n8n.tf always sets it); see
     # n8n_editor_url above.
-    "N8N_EDITOR_BASE_URL",                 # [chart]
-    "N8N_DISABLE_PRODUCTION_MAIN_PROCESS", # [chart] (main, conditional)
-    # [module] only: chart 2.0 removed taskRunners.nativePythonRunner, the
-    # chart value this name used to come from, so the chart itself no longer
-    # computes it at all (n8n_task_runner_python_enabled's validation,
-    # variables.tf). Kept reserved for upgraders whose extra_env still names
-    # it from a pre-2.0 deployment.
+    "N8N_EDITOR_BASE_URL",
+    "N8N_DISABLE_PRODUCTION_MAIN_PROCESS",
     "N8N_NATIVE_PYTHON_RUNNER",
     # Set by the module in env.shared (n8n.tf, all pods) once
     # n8n_worker_pools is non-empty; N8N_WORKER_POOL_NAME is stamped by the
-    # chart's worker-pool template per rendered pool container
-    # (worker-pools.tf), a different template than templates/_env.tpl.
-    "N8N_WORKER_POOLS_ENABLED", # [module]
-    "N8N_WORKER_POOL_NAME",     # [chart] (worker-pools.tf's own template, not templates/_env.tpl)
-    "TZ",                       # [chart]
+    # chart itself per rendered pool container (worker-pools.tf).
+    "N8N_WORKER_POOLS_ENABLED",
+    "N8N_WORKER_POOL_NAME",
+    "TZ",
     ],
     # N8N_LICENSE_CERT is reserved only while n8n_license_cert_secret_ref is
     # set, because only then does the module render it (local.n8n_license_cert_env).
