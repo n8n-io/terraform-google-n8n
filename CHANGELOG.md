@@ -112,8 +112,10 @@ this project adheres to the stability contract in
   n8n 3.x `appVersion` then applies. Ports terraform-aws-n8n#206. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#moving-from-chart-1x-to-20)
   for the full contract. Verified by rendering the module's values against
-  the real `v2.0.0` tag (`N8N_CHART_DIR`); nothing here has been applied to
-  a live deployment.
+  the real `v2.0.0` tag (`N8N_CHART_DIR`), and confirmed on a live GKE
+  cluster: with `n8n_image_tag` unset, the upgraded release ran the
+  chart's own n8n `3.4.1` `appVersion` (`helm list`), the path this
+  precondition leaves unchecked.
 - **Breaking:** the module no longer sets `pdb.enabled`/`pdb.minAvailable` on
   the chart's main Helm values; chart 2.0 gates its own main
   `PodDisruptionBudget` on whether main can run more than one pod
@@ -190,7 +192,7 @@ this project adheres to the stability contract in
   without this fix the script always fell back to its single-main branch
   against a real chart-2.0 deployment regardless of actual topology, so a
   genuine multi-main deployment failed the HPA/strategy/PDB assertions.
-  Found live-testing this PR against a real GKE cluster.
+  Live testing of this PR against a real GKE cluster exposed the issue.
 
 ## [0.2.0] - 2026-10-31
 

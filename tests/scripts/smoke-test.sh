@@ -278,19 +278,37 @@ fi
 # before a pod is Ready. The HPA clamp, strategy, and PDB are asserted
 # below, not used for detection, so a regression in any of them fails
 # instead of silently selecting the other branch. An unreadable Deployment
-# must not be mistaken for "entry absent".
+# or ConfigMap must not be mistaken for "entry absent": either failure
+# leaves MAIN_TOPOLOGY/MAIN_MIN at the module's multi-main defaults (set
+# above) instead of classifying as single-main, matching the "falling back
+# to multi-main checks" message below. Only a NotFound on the ConfigMap
+# itself (the chart always renders one for "main") is a genuine "entry
+# absent" signal; any other read error (RBAC, API timeout) is reported and
+# treated as unknown, the same convention as the n8n-worker check above.
 main_election_staged=false
+main_topology_unknown=false
 if ! multi_main_ref=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].valueFrom.configMapKeyRef.key}' \
     2>/dev/null); then
   fail "Cannot read Deployment n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
+  main_topology_unknown=true
 elif [[ -z "$multi_main_ref" ]]; then
-  multi_main_ref=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
-    -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
-  [[ "$multi_main_ref" == "true" ]] || multi_main_ref=""
+  if ! configmap_data=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
+      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>&1); then
+    if [[ "$configmap_data" != *"NotFound"* ]]; then
+      fail "Cannot read ConfigMap n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
+      info "$configmap_data"
+      main_topology_unknown=true
+    fi
+  elif [[ "$configmap_data" == "true" ]]; then
+    multi_main_ref="true"
+  fi
 fi
 
-if [[ -n "$multi_main_ref" ]]; then
+if [[ "$main_topology_unknown" == true ]]; then
+  : # Keep the multi-main defaults set above; an unreadable Deployment or
+    # ConfigMap must not be misclassified as single-main.
+elif [[ -n "$multi_main_ref" ]]; then
   info "Multi-main topology (chart-rendered N8N_MULTI_MAIN_SETUP_ENABLED on the main Deployment)"
 else
   MAIN_TOPOLOGY="single-main"
