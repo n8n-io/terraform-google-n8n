@@ -61,7 +61,7 @@ if [ -n "${N8N_CHART_DIR:-}" ]; then
   echo "==> helm show values ${N8N_CHART_DIR}"
   if ! helm show values "${N8N_CHART_DIR}" >"$candidate_file" 2>&1; then
     echo "chart-values-diff.sh: helm show values failed for local chart dir ${N8N_CHART_DIR}" >&2
-    echo "  see output above" >&2
+    cat "$candidate_file" >&2
     exit 1
   fi
 else

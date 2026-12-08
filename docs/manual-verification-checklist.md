@@ -464,7 +464,10 @@ check was not run.
 
 **Safety prerequisite:** disposable environment with an idle queue; a few
 dozen short jobs only. Needs an API key for the disposable workflow and exact
-cleanup of the workflow and its executions.
+cleanup of the workflow and its executions. Set `n8n_execution_concurrency_limit = 100`
+for this test: the module's own default, `-1`, leaves n8n's own 10-per-worker
+concurrency in effect, under which step 4's 12-job load would spill onto the
+extra workers instead of staying on one.
 
 1. Create a disposable webhook workflow whose body keeps the Bull job active
    for about two minutes, for example three `Wait` nodes of 40 seconds each
@@ -481,10 +484,9 @@ cleanup of the workflow and its executions.
    after the queue drains, replicas return to `n8n_worker_keda_min_replicas`
    after the Kubernetes HPA default 300-second downscale stabilization (KEDA's
    `cooldownPeriod` only governs scale-to-zero).
-4. Note whether the additional workers processed any jobs. With the defaults
-   they will not: effective worker concurrency is 100 (see
-   `n8n_execution_concurrency_limit`), so one worker absorbs the whole test
-   load.
+4. Note whether the additional workers processed any jobs. With the concurrency set
+   above they will not: `n8n_execution_concurrency_limit = 100` (set above) holds effective
+   worker concurrency at 100, so one worker absorbs the whole test load.
 5. Delete the workflow and its executions and verify both are absent.
 
 **Status: passed** on a disposable deployment with n8n 2.38.7: 13 jobs drove

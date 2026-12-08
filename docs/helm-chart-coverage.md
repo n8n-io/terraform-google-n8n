@@ -37,7 +37,7 @@ this module's own rendered values; none hit a retired key). See
 | `fullnameOverride` | Not surfaced | Same as `nameOverride` |
 | `commonLabels` | Not surfaced directly | The module sets its own label set on the resources it creates; chart-level `commonLabels` would duplicate that without a documented gap |
 | `commonAnnotations` | Not surfaced | No caller need identified |
-| `queueMode` | `n8n_execution_concurrency_limit` (via `N8N_CONCURRENCY_PRODUCTION_LIMIT` in `env.worker`); worker replica/resource inputs | `queueMode.enabled` is always `true`; this module runs queue mode only. `executions.concurrency.productionLimit` is a retired chart value (decision 0029); n8n reads a worker's concurrency from the `N8N_CONCURRENCY_PRODUCTION_LIMIT` environment variable instead. `queueMode.workerConcurrency` is left at the chart's new default (empty): the chart fails the render when both it and the variable set a worker's concurrency, so the module keeps only the variable |
+| `queueMode` | `n8n_execution_concurrency_limit` (via `N8N_CONCURRENCY_PRODUCTION_LIMIT` in `env.worker`); worker replica/resource inputs; `n8n_worker_pools` (via `queueMode.workerGroups`) | `queueMode.enabled` is always `true`; this module runs queue mode only. Worker pools are early alpha and require chart support. `executions.concurrency.productionLimit` is a retired chart value (decision 0029); n8n reads a worker's concurrency from the `N8N_CONCURRENCY_PRODUCTION_LIMIT` environment variable instead. `queueMode.workerConcurrency` is left at the chart's new default (empty): the chart fails the render when both it and the variable set a worker's concurrency, so the module keeps only the variable |
 | `webhookProcessor` | Webhook replica/resource inputs (`n8n_webhook_*`) | Always enabled |
 | `multiMain` | `n8n_main_hpa_min_replicas`/`n8n_main_fixed_replicas` (topology derivation) | Single-main vs multi-main is derived from the effective main replica count, not set directly. Chart `1.16.0` and newer refuse `replicaCount`/`hpa.main.maxReplicas` above 1 without `multiMain.enabled=true`, and refuse `multiMain.enabled=true` without `license.enabled=true` (n8n-hosting#229); the module always keeps these three in lockstep (`multiMain.enabled`, `replicaCount`/`hpa.main.maxReplicas`, and an unconditional `license.enabled=true`), so it can never trip either guard |
 | `taskRunners` | `n8n_task_runners_enabled`, `n8n_task_runner_timeout`, `n8n_task_runner_custom_config` | Since chart 1.12.0 the sidecar renders on worker pods only in queue mode (n8n-hosting#179); main and webhook-processor pods carry none |
@@ -46,7 +46,7 @@ this module's own rendered values; none hit a retired key). See
 | `replicaCount` | Derived (`local.n8n_effective_main_replica_count`) | Always set explicitly, alongside `multiMain.replicas`, so an upstream chart default change cannot silently change single-main replica count unnoticed (set since the 0.4.0 topology work) |
 | `service` | `n8n_main_service_annotations`-equivalent wiring (BackendConfig) | |
 | `ingress` | Not surfaced (chart-level) | This module disables the chart's own Ingress and manages its own `kubernetes_ingress_v1.n8n` in `n8n.tf`, including the `/mcp` route the chart's Ingress would otherwise add |
-| `httpRoute` | Not surfaced | New top-level key in chart 2.0 (Gateway API `HTTPRoute`, an alternative to `ingress`); this module manages its own GKE Ingress/Gateway resources outside the chart, so it is left disabled |
+| `httpRoute` | Not surfaced | New top-level key in chart 2.0 (Gateway API `HTTPRoute`, an alternative to `ingress`); this module manages its own GKE Ingress resource outside the chart, so it is left disabled |
 | `persistence` | Not surfaced | n8n's binary/execution data goes to Cloud SQL/GCS (`n8n_execution_data_storage_mode`), not a chart-managed PVC |
 | `homeEmptyDir` | Not surfaced | New top-level key, added to `main` after the `2.0.0` tag (n8n-hosting#316, not in the pinned `v2.0.0`); for pods running under an assigned UID with no writable `/home/node` (e.g. OpenShift's restricted SCC), not a scenario this module's GKE nodes hit |
 | `extraVolumes` | `n8n_extra_volumes` (merged with module-managed CA/credential-overwrite mounts) | |
@@ -100,7 +100,7 @@ above.
 
 `N8N_CHART_DIR=/path/to/n8n-hosting/charts/n8n tests/scripts/check-helm-chart-coverage.sh`
 reads that local chart checkout's `values.yaml` instead of pulling the
-pinned OCI chart. Use this to check an unreleased chart change (a local
+pinned OCI chart. If the local `Chart.yaml` version differs from the pin, the script warns but continues against the local values. Use this to check an unreleased chart change (a local
 clone of `main`, or a release candidate) ahead of a version bump; `v2.0.0`
 itself is a tagged, published release.
 The declared-version-vs-`variables.tf` guard still runs either way.

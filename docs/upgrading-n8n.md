@@ -131,9 +131,12 @@ Chart 2.0 computes `EXECUTIONS_DATA_PRUNE` from the new
 `n8n_extra_env`/`n8n_worker_extra_env` also set it, where chart 1.x let a
 duplicate entry silently win. If you previously turned pruning off by
 setting `EXECUTIONS_DATA_PRUNE = "false"` through `n8n_extra_env`, remove
-that entry and set `n8n_pruning_enabled = false` instead before you apply,
-or pruning turns back on (`n8n_pruning_max_age`/`n8n_pruning_max_count`
-still govern what gets pruned).
+that entry before you apply: leaving it in place does not turn pruning back
+on, it fails the Helm render outright (chart 2.0 rejects the duplicate), so
+the apply cannot proceed at all until it is removed. Set
+`n8n_pruning_enabled = false` in its place
+(`n8n_pruning_max_age`/`n8n_pruning_max_count` still govern what gets
+pruned).
 
 ### Task runner timeout follows n8n's own default
 
@@ -253,8 +256,8 @@ moves into the new per-component ConfigMaps. This is in addition to, not a
 replacement for, the chart's existing
 [replica-floor reset on every Helm upgrade](#replica-floor-reset-on-every-helm-upgrade):
 expect main and webhook-processor replicas to drop back to their configured
-floor on this apply too, and KEDA-owned worker replicas to be unaffected by
-either effect.
+floor on this apply too. KEDA-owned worker replica counts remain unaffected by the
+replica-floor reset, but their pod templates still roll with the environment-map change.
 
 ### Render before you upgrade
 

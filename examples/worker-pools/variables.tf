@@ -33,7 +33,7 @@ variable "n8n_license_key" {
 }
 
 variable "n8n_image_tag" {
-  description = "n8n image tag to deploy, passed straight through to the module's n8n_image_tag. Required by this example (no default): worker pools need n8n >= 2.39.0; the chart's own default tag (its appVersion) may sit below that, so pin explicitly. See README.md."
+  description = "n8n image tag to deploy, passed straight through to the module's n8n_image_tag. Required by this example (no default): the module's own chart-major-2 requirement needs n8n 3.x (not just worker pools' own 2.39.0 floor for N8N_WORKER_POOLS_ENABLED/N8N_WORKER_POOL_NAME), and the chart's own default tag (its appVersion) may sit below either floor, so pin explicitly above both. See README.md."
   type        = string
 }
 
