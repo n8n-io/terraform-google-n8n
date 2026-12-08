@@ -554,7 +554,7 @@ run "postgres_connection_budget_check_counts_worker_pools" {
 
   variables {
     postgres_connection_budget_check_enabled = true
-    n8n_chart_version                        = "1.11.0-preview.workerpools.1"
+    n8n_chart_version                        = "2.0.0-preview.workerpools.1"
     n8n_main_hpa_min_replicas                = 1
     n8n_main_hpa_max_replicas                = 1
     n8n_worker_keda_min_replicas             = 1

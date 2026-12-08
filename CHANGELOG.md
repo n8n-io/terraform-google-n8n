@@ -21,6 +21,20 @@ this project adheres to the stability contract in
   `EXECUTIONS_DATA_PRUNE` from this value and fails the render on a
   duplicate, so this is now the only way to turn pruning off. Ports
   terraform-aws-n8n#224.
+- **Breaking:** `n8n_chart_version` now rejects any chart below major 2 at
+  plan time (a new `validation` block), not just a soft warning in the
+  variable description. The module sends n8n's environment through chart
+  2.0's `env.shared`/`env.worker` maps unconditionally; a chart 1.x ignores
+  both in favor of its own pre-2.0 `config.extraEnv` list, so n8n would
+  start with no database, Redis, encryption key, or any other
+  configuration at all, not just a degraded subset. Mirrors
+  terraform-aws-n8n#206 and terraform-azurerm-n8n#91. **Known limitation:**
+  `examples/worker-pools` cannot currently be deployed as a result: its
+  feature (`queueMode.workerGroups`, n8n-io/n8n-hosting#189) exists only on
+  the chart's `preview/worker-pools` branch, which predates chart 2.0's env
+  model and has not been rebased onto it, so no chart build both renders
+  the feature and clears this new floor. See
+  `examples/worker-pools/README.md`.
 
 ### Changed
 

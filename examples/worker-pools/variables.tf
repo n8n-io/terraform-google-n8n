@@ -86,8 +86,24 @@ variable "gke_node_max_per_zone" {
 # ── Worker pools (EARLY ALPHA) ───────────────────────────────────────────────
 
 variable "n8n_chart_version" {
-  description = "n8n Helm chart version to deploy, passed to the module's n8n_chart_version. Required by this example because the module default predates queueMode.workerGroups and would render no pools. Pin a worker-pools preview build (a prerelease whose identifier contains \"workerpools\", e.g. 1.11.0-preview.workerpools.1, published to n8n_chart_repository's default via n8n-io/n8n-hosting's Preview chart GitHub Action, or to a registry you control) until a numbered release carries the feature. See README.md, \"Getting a chart that renders pools\"."
+  description = "n8n Helm chart version to deploy, passed to the module's n8n_chart_version. Required by this example because the module default predates queueMode.workerGroups and would render no pools. Must also be chart major 2 or higher (e.g. 2.0.0-preview.workerpools.1), enforced by the validation below: the module requires it for every deployment, not just this example, since a chart 1.x silently ignores the chart 2.0 env.shared/env.worker values this module sends and n8n would start unconfigured. No chart 2.x build of preview/worker-pools exists yet, so this example cannot currently be deployed; pin the first release that carries the feature once it exists, or a chart 2.x prerelease build (a prerelease whose identifier contains \"workerpools\", published to n8n_chart_repository's default via n8n-io/n8n-hosting's Preview chart GitHub Action, or to a registry you control) once one is published. See README.md, \"Getting a chart that renders pools\"."
   type        = string
+  nullable    = false
+
+  validation {
+    # Mirrors the module's own n8n_chart_version format validation: SemVer
+    # 2 with optional prerelease and build-metadata segments, so a version
+    # the module accepts is never rejected one level up.
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$", var.n8n_chart_version))
+    error_message = "n8n_chart_version must be an exact SemVer 2 version such as \"2.0.0\" or \"2.0.0-preview.workerpools.1\". Helm resolves chart versions literally here, so a range (\">= 1.10\", \"~1.10.0\"), a leading \"v\", or a floating tag is not accepted."
+  }
+
+  validation {
+    # Keep in sync with the module root's n8n_chart_version validation.
+    # Guarded by the SemVer-format validation above, same reasoning as there.
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$", var.n8n_chart_version)) ? tonumber(split(".", var.n8n_chart_version)[0]) >= 2 : true
+    error_message = "n8n_chart_version must be chart major 2 or higher. The module requires it for every deployment (see the root module's own n8n_chart_version validation), and this example additionally needs a chart that renders queueMode.workerGroups on top of it."
+  }
 }
 
 variable "n8n_chart_repository" {

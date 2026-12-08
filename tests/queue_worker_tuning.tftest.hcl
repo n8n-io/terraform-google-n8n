@@ -483,9 +483,9 @@ run "graceful_shutdown_timeout_null_default_warns_on_an_older_upstream_chart_pin
 
   # Every published upstream chart through 2.0.0 (n8n-io/n8n-hosting#250)
   # defaults redis.worker.timeout to 30, so the check is not gated on the
-  # chart version: 30 + 31 = 61 must still warn on an older upstream pin.
+  # chart version: 30 + 31 = 61 must still warn at the module's own default
+  # chart pin.
   variables {
-    n8n_chart_version = "1.12.0"
     n8n_prestop_sleep = 31
   }
 

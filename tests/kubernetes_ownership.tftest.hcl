@@ -499,39 +499,6 @@ run "default_generates_encryption_key" {
     condition     = contains(keys(kubernetes_secret.n8n[0].data), "N8N_ENCRYPTION_KEY")
     error_message = "The managed core Secret must carry a generated encryption key."
   }
-
-  assert {
-    condition     = !contains(keys(kubernetes_secret.n8n[0].data), "N8N_HOST") && !contains(keys(kubernetes_secret.n8n[0].data), "N8N_PORT") && !contains(keys(kubernetes_secret.n8n[0].data), "N8N_PROTOCOL")
-    error_message = "At the default chart 2.0 pin, the core Secret must carry only N8N_ENCRYPTION_KEY: chart 2.0's secretRefs.existingSecret contract no longer reads N8N_HOST/N8N_PORT/N8N_PROTOCOL from it."
-  }
-}
-
-# examples/worker-pools pins a pre-2.0 chart (worker-pools.tf), whose
-# n8n.coreSecretsEnv helper unconditionally reads all four keys via
-# secretKeyRef from this same Secret; omitting the three legacy ones fails
-# every pod at container-create time ("couldn't find key N8N_HOST in
-# Secret"), verified against the real published preview chart's templates.
-run "core_secret_carries_legacy_keys_on_a_pre_2_0_chart" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
-  }
-
-  assert {
-    condition     = kubernetes_secret.n8n[0].data["N8N_HOST"] == var.n8n_fqdn
-    error_message = "A pre-2.0 chart pin must still receive N8N_HOST in the core Secret."
-  }
-
-  assert {
-    condition     = kubernetes_secret.n8n[0].data["N8N_PORT"] == "5678"
-    error_message = "A pre-2.0 chart pin must still receive N8N_PORT in the core Secret."
-  }
-
-  assert {
-    condition     = kubernetes_secret.n8n[0].data["N8N_PROTOCOL"] == "http"
-    error_message = "A pre-2.0 chart pin must still receive N8N_PROTOCOL in the core Secret."
-  }
 }
 
 run "direct_encryption_key_replaces_generation" {
@@ -816,28 +783,26 @@ run "legacy_webhook_url_omitted_from_2_30_0" {
   command = plan
 
   variables {
-    # Chart major 1: these tests are about parsing an old n8n version from
-    # the tag, not about the chart-2.x/n8n-3.x pairing precondition
-    # (n8n.tf), which a sub-3.0 tag would otherwise trip on the default
-    # chart 2.0.0.
-    n8n_chart_version = "1.16.0"
-    n8n_image_tag     = "2.30.0"
+    n8n_image_tag = "2.30.0"
   }
 
   assert {
     condition     = !local.n8n_needs_legacy_webhook_url_env
     error_message = "n8n 2.30.0 reads N8N_WEBHOOK_URL and must not receive the deprecated WEBHOOK_URL."
   }
+
+  # This also pins an n8n version below 3.0, which chart 2.x cannot run, so
+  # the image-version precondition on helm_release.n8n fails the plan as
+  # well; the assert above still pins the WEBHOOK_URL version logic.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_before_2_30_0" {
   command = plan
 
   variables {
-    # See the chart-major-1 comment above.
-    n8n_chart_version = "1.16.0"
-    n8n_image_tag     = "2.29.8"
-    n8n_webhook_url   = "https://hooks.example.com"
+    n8n_image_tag   = "2.29.8"
+    n8n_webhook_url = "https://hooks.example.com"
   }
 
   assert {
@@ -849,6 +814,9 @@ run "legacy_webhook_url_emitted_before_2_30_0" {
     condition     = length(keys(local.n8n_legacy_webhook_url_env)) == 1 && local.n8n_legacy_webhook_url_env["WEBHOOK_URL"] == "https://hooks.example.com"
     error_message = "For a pre-2.30.0 image, the legacy env fragment must carry WEBHOOK_URL with the effective webhook URL."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_for_n8n_1_x" {
@@ -857,15 +825,16 @@ run "legacy_webhook_url_emitted_for_n8n_1_x" {
   # n8n 1.x is unsupported, but a minor above 30 on major 1 must still not
   # read as 2.30.0 or newer: the comparison checks the major first.
   variables {
-    # See the chart-major-1 comment above.
-    n8n_chart_version = "1.16.0"
-    n8n_image_tag     = "1.123.4"
+    n8n_image_tag = "1.123.4"
   }
 
   assert {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "n8n 1.x predates N8N_WEBHOOK_URL, so the module must emit WEBHOOK_URL."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_for_floating_upstream_tag" {
@@ -888,8 +857,6 @@ run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
   command = plan
 
   variables {
-    # See the chart-major-1 comment above.
-    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "mypackages"
     n8n_task_runner_image_tag = "2.27.4"
@@ -899,6 +866,9 @@ run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "A custom tag with no version must fall back to n8n_task_runner_image_tag's version (2.27.4, pre-2.30.0)."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 # cubic on #13: "2.30.mypackages" carries no full version, so it must not count
@@ -907,8 +877,6 @@ run "legacy_webhook_url_ignores_tag_without_a_numeric_patch" {
   command = plan
 
   variables {
-    # See the chart-major-1 comment above.
-    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "2.30.mypackages"
     n8n_task_runner_image_tag = "2.27.4"
@@ -918,14 +886,15 @@ run "legacy_webhook_url_ignores_tag_without_a_numeric_patch" {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "A tag without a numeric patch (2.30.mypackages) must not prove n8n 2.30.0; the 2.27.4 runner tag must decide, so WEBHOOK_URL is emitted."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
   command = plan
 
   variables {
-    # See the chart-major-1 comment above.
-    n8n_chart_version         = "1.16.0"
     n8n_image_repository      = "registry.example.com/n8n"
     n8n_image_tag             = "mypackages"
     n8n_task_runner_image_tag = "2.41.4"
@@ -935,6 +904,11 @@ run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
     condition     = !local.n8n_needs_legacy_webhook_url_env
     error_message = "A custom image whose runner tag is 2.30.0 or newer must not receive the deprecated WEBHOOK_URL."
   }
+
+  # 2.41.4 is still below the n8n 3.x floor chart 2.x needs, so this also
+  # fails helm_release.n8n's image-version precondition; the assert above
+  # still pins the WEBHOOK_URL version logic.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_ignores_runner_tag_when_image_tag_is_null" {
@@ -966,45 +940,6 @@ run "legacy_webhook_url_ignores_runner_tag_with_runners_disabled" {
   assert {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "With task runners disabled the runner tag is ignored, so a custom image with no version in its tag must emit WEBHOOK_URL."
-  }
-}
-
-run "legacy_webhook_url_emitted_for_floating_chart_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "1.11.0"
-  }
-
-  assert {
-    condition     = local.n8n_needs_legacy_webhook_url_env
-    error_message = "Charts 1.4.0 to 1.11.x default to the floating `stable` tag, so a null n8n_image_tag there must emit WEBHOOK_URL."
-  }
-}
-
-run "legacy_webhook_url_emitted_for_chart_0_x_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "0.12.0"
-  }
-
-  assert {
-    condition     = local.n8n_needs_legacy_webhook_url_env
-    error_message = "A null n8n_image_tag counts as current only at chart 1.12.0 or newer, so a 0.x chart with minor 12 must still emit WEBHOOK_URL."
-  }
-}
-
-run "legacy_webhook_url_omitted_from_chart_1_12_0_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "1.12.0"
-  }
-
-  assert {
-    condition     = !local.n8n_needs_legacy_webhook_url_env
-    error_message = "Chart 1.12.0 defaults to n8n 2.39.6, so a null n8n_image_tag there must not emit WEBHOOK_URL."
   }
 }
 

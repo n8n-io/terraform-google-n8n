@@ -984,14 +984,13 @@ run "execution_data_storage_mode_s3_with_old_image_tag_triggers_check_warning" {
 
   variables {
     n8n_execution_data_storage_mode = "s3"
-    # Chart major 1: this test needs an n8n version below 2.27, which would
-    # otherwise also trip the chart-2.x/n8n-3.x pairing precondition
-    # (n8n.tf) on the default chart 2.0.0.
-    n8n_chart_version = "1.16.0"
-    n8n_image_tag     = "2.26.0"
+    n8n_image_tag                   = "2.26.0"
   }
 
-  expect_failures = [check.execution_data_s3_requires_n8n_2_27]
+  # This also pins an n8n version below 3.0, which chart 2.x cannot run, so
+  # the image-version precondition on helm_release.n8n fails the plan as
+  # well; the check below still pins the S3-execution-data version logic.
+  expect_failures = [check.execution_data_s3_requires_n8n_2_27, helm_release.n8n]
 }
 
 run "execution_data_storage_mode_s3_with_new_image_tag_plans_cleanly" {

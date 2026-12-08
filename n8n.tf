@@ -73,7 +73,7 @@ resource "kubernetes_secret" "n8n" {
     namespace = local.effective_namespace
   }
 
-  data = merge({
+  data = {
     # Chart 2.0's secretRefs.existingSecret contract reads only this key:
     # N8N_HOST/N8N_PORT/N8N_PROTOCOL are no longer read (N8N_PORT comes from
     # service.port; n8n builds its public URLs from editor.url/webhook.url,
@@ -81,18 +81,7 @@ resource "kubernetes_secret" "n8n" {
     # longer writes them (decisions/0012-env-as-per-component-maps.md in
     # n8n-io/n8n-hosting).
     N8N_ENCRYPTION_KEY = local.effective_encryption_key
-    }, tonumber(local.n8n_chart_version_parts[0]) < 2 ? {
-    # examples/worker-pools pins a chart 1.x worker-pools preview build
-    # (worker-pools.tf), whose _environment-helpers.tpl "n8n.coreSecretsEnv"
-    # helper unconditionally reads all four of these keys via secretKeyRef
-    # from this same Secret. Omitting the three above on that pin fails
-    # every pod at container-create time ("couldn't find key N8N_HOST in
-    # Secret"), not just silently drops a value, so this stays
-    # chart-version-gated rather than folded into the four keys above.
-    N8N_HOST     = local.n8n_fqdn
-    N8N_PORT     = "5678"
-    N8N_PROTOCOL = "http"
-  } : {})
+  }
 
   depends_on = [kubernetes_namespace.n8n]
 }
@@ -928,22 +917,21 @@ resource "helm_release" "n8n" {
       error_message = local.n8n_worker_pools_chart_error
     }
 
-    # Chart major 2 or higher needs n8n 3.x: chart 2.0.0 sets
-    # N8N_RUNNERS_MODE=external on main, gives main no runner token, and no
-    # longer sets OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS, the n8n 3.x setup.
-    # An n8n 2.x main then starts a task runner anyway and stops with a
-    # missing-auth-token error, so the release never becomes ready. Gated
-    # on local.n8n_chart_version_parts (not unconditional) because
-    # examples/worker-pools still pins a chart 1.x worker-pools preview
-    # build (see worker-pools.tf), which expects n8n 2.x like every other
-    # chart 1.x release. Only a readable version is checked
-    # (local.n8n_image_version_core: n8n_image_tag, or the runner tag only
-    # for a custom image whose own tag carries no version); a null
-    # n8n_image_tag is never checked, because the chart's own appVersion
-    # applies, and a tag with no version cannot be judged.
+    # Chart 2.x needs n8n 3.x: chart 2.0.0 sets N8N_RUNNERS_MODE=external on
+    # main, gives main no runner token, and no longer sets
+    # OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS, the n8n 3.x setup. An n8n 2.x
+    # main then starts a task runner anyway and stops with a
+    # missing-auth-token error, so the release never becomes ready.
+    # Unconditional: n8n_chart_version's own validation (variables.tf)
+    # already requires chart major 2 or higher for every deployment, so
+    # there is no supported chart pin this check needs to exempt. Only a
+    # readable version is checked (local.n8n_image_version_core:
+    # n8n_image_tag, or the runner tag only for a custom image whose own
+    # tag carries no version); a null n8n_image_tag is never checked,
+    # because the chart's own appVersion applies, and a tag with no version
+    # cannot be judged.
     precondition {
       condition = (
-        tonumber(local.n8n_chart_version_parts[0]) < 2 ||
         local.n8n_image_version_core == null ||
         tonumber(local.n8n_image_version_core[0]) >= 3
       )

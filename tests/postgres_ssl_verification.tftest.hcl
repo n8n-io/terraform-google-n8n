@@ -519,7 +519,7 @@ run "node_tls_env_in_worker_pool_extra_env_without_ca_triggers_warning" {
     db_postgresdb_ssl_reject_unauthorized = true
     # A worker-pools preview build passes helm_release.n8n's pool precondition
     # (see worker-pools.tf, local.n8n_chart_renders_worker_pools).
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [{
       name      = "heavy"
       extra_env = [{ name = "NODE_TLS_REJECT_UNAUTHORIZED", value = "0" }]

@@ -1009,7 +1009,7 @@ run "extra_env_accepts_license_cert_name_without_cert_secret_ref" {
   command = plan
 
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_extra_env = [
       { name = "N8N_LICENSE_CERT", value = "caller-managed-cert" },
     ]
@@ -1157,21 +1157,28 @@ run "image_tag_n8n_2x_on_default_chart_fails_precondition" {
   expect_failures = [helm_release.n8n]
 }
 
-run "image_tag_n8n_2x_on_chart_major_1_plans_cleanly" {
+# ── n8n_chart_version ────────────────────────────────────────────────────────
+# The module sends env through chart 2.0's env.shared/env.worker maps, which a
+# chart 1.x ignores, so a 1.x pin must fail at plan rather than start n8n
+# with no configuration.
+run "chart_version_rejects_a_1_x_release" {
   command = plan
 
-  # A chart major below 2 (e.g. examples/worker-pools' preview build) expects
-  # n8n 2.x like every other chart 1.x release, so the precondition is
-  # exempt regardless of n8n_image_tag.
   variables {
     n8n_chart_version = "1.16.0"
-    n8n_image_tag     = "2.41.4"
   }
 
-  assert {
-    condition     = var.n8n_image_tag == "2.41.4"
-    error_message = "An n8n 2.x tag should plan cleanly against a chart major below 2."
+  expect_failures = [var.n8n_chart_version]
+}
+
+run "chart_version_rejects_a_1_x_prerelease" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "1.11.0-preview.workerpools.1"
   }
+
+  expect_failures = [var.n8n_chart_version]
 }
 
 run "image_tag_rejects_empty_string" {
@@ -1466,85 +1473,6 @@ run "worker_keda_paused_replica_count_warns_when_inert" {
   expect_failures = [check.worker_keda_paused_replica_count_requires_pause]
 }
 
-# keda.worker.pause has no effect on a chart that predates 1.12.0
-# (n8n-hosting#177). examples/worker-pools pins exactly this shape.
-run "worker_keda_pause_warns_on_a_chart_that_predates_it" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported == false
-    error_message = "A 1.11.x preview build must not count as pause-capable, even though its string sorts after 1.1x."
-  }
-
-  expect_failures = [check.worker_keda_pause_requires_a_supported_chart]
-}
-
-# Chart 1.12.0 reads keda.worker.pause but still renders the worker's
-# spec.replicas, so a later Helm upgrade while paused overrides the held count.
-run "worker_keda_pause_warns_on_chart_1_12_0" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.12.0"
-    n8n_worker_keda_pause = true
-  }
-
-  expect_failures = [check.worker_keda_pause_requires_a_supported_chart]
-}
-
-# A preview off the 1.13 line is new enough; the prerelease suffix is ignored.
-run "worker_keda_pause_allowed_on_a_1_13_preview" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.13.0-preview.1"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A 1.13.x prerelease must count as pause-capable."
-  }
-}
-
-# A future major is new enough without a minor >= 13.
-run "worker_keda_pause_allowed_on_a_future_major" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "2.0.0"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A chart major above 1 must count as pause-capable."
-  }
-}
-
-# A custom chart repository's version numbering is not verifiable against
-# upstream, so the guard stays silent there rather than guessing.
-run "worker_keda_pause_allowed_on_a_custom_chart_repository" {
-  command = plan
-
-  variables {
-    n8n_chart_repository  = "oci://registry.example.com/charts"
-    n8n_chart_version     = "1.11.0"
-    n8n_worker_keda_pause = true
-  }
-
-  # No expect_failures: this run must NOT warn.
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A custom chart repository must not trigger the chart-version pause guard."
-  }
-}
-
 # ── Capacity model: main sidecar allowance is chart-version-gated ──────────
 # n8n-hosting#179 renders the task-runner sidecar on main only in standalone
 # mode, shipped in chart 1.12.0 and unchanged through 1.16.0. At the
@@ -1595,7 +1523,7 @@ run "capacity_main_ceiling_includes_task_runner_sidecar_on_unverified_chart" {
   command = plan
 
   variables {
-    n8n_chart_version        = "1.11.0-preview.workerpools.1"
+    n8n_chart_version        = "2.0.0-preview.workerpools.1"
     n8n_task_runners_enabled = true
     n8n_worker_pools         = []
     redis_exporter_enabled   = false
@@ -2034,7 +1962,7 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
   # caller's word, so the precondition passes without
   # n8n_worker_pools_chart_verified.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [
       { name = "heavy", min_replicas = 1, max_replicas = 4, extra_env = [{ name = "N8N_POOL_TUNING", value = "1" }] },
     ]
@@ -2146,7 +2074,7 @@ run "worker_pools_accept_scale_to_zero" {
   command = plan
 
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [
       { name = "itop", min_replicas = 0, max_replicas = 3 },
     ]
@@ -2308,32 +2236,39 @@ run "worker_pools_old_image_tag_triggers_check_warning" {
   # image predating worker pools is pinned alongside a non-empty
   # n8n_worker_pools. Listed in expect_failures because a triggered `check`
   # block counts as a failure for terraform test even though it does not
-  # block the plan.
+  # block the plan. Also pins an n8n version below 3.0, which chart 2.x
+  # cannot run, so helm_release.n8n's image-version precondition fails the
+  # plan as well.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_image_tag     = "2.38.7"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
   }
 
-  expect_failures = [check.worker_pools_require_n8n_2_39]
+  expect_failures = [check.worker_pools_require_n8n_2_39, helm_release.n8n]
 }
 
 run "worker_pools_new_image_tag_plans_cleanly" {
   command = plan
 
+  # 3.4.1 clears both floors at once: n8n >= 2.39.0 for worker pools, and
+  # n8n >= 3.0 for chart 2.x (helm_release.n8n's precondition); no valid
+  # n8n_chart_version can accept a sub-3.0 tag any more, so there is no
+  # version left that clears the 2.39 worker-pools floor while staying
+  # below the chart's own 3.0 floor.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
-    n8n_image_tag     = "2.39.0"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_image_tag     = "3.4.1"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
   }
 
   assert {
-    condition     = var.n8n_image_tag == "2.39.0"
-    error_message = "n8n_image_tag should accept a version at the worker pools floor."
+    condition     = var.n8n_image_tag == "3.4.1"
+    error_message = "n8n_image_tag should accept a version clearing both the worker-pools and chart-2.x floors."
   }
 }
 
@@ -2348,7 +2283,7 @@ run "worker_pools_with_managed_redis_tls_ca_share_trigger_authentication" {
   # TriggerAuthentication that also sets TLS. helm_release.values is unknown
   # under mocks (AGENTS.md), so assert on the locals it is built from.
   variables {
-    n8n_chart_version                = "1.11.0-preview.workerpools.1"
+    n8n_chart_version                = "2.0.0-preview.workerpools.1"
     redis_transit_encryption_enabled = true
     n8n_worker_pools = [
       { name = "heavy" },
@@ -2384,7 +2319,7 @@ run "worker_pools_with_managed_redis_auth_share_trigger_authentication" {
   # reaches the password through the shared TriggerAuthentication, not
   # through trigger metadata, and still states enableTLS explicitly.
   variables {
-    n8n_chart_version  = "1.11.0-preview.workerpools.1"
+    n8n_chart_version  = "2.0.0-preview.workerpools.1"
     redis_auth_enabled = true
     n8n_worker_pools = [
       { name = "heavy" },
@@ -2415,7 +2350,7 @@ run "worker_pools_with_external_redis_username_only_render_no_trigger_authentica
   # inert on the client), and neither do the pools. Locks in that the pools
   # follow the default worker rather than the old username-in-metadata path.
   variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
+    n8n_chart_version     = "2.0.0-preview.workerpools.1"
     create_redis_instance = false
     redis_host            = "redis.example.internal"
     redis_username        = "n8n"
@@ -2447,7 +2382,7 @@ run "worker_pools_without_keda_fail_validation" {
   # true, and runs the pool Deployment at 1 replica, so a pool's replica
   # bounds would be silently ignored. n8n_worker_pools' validation rejects it.
   variables {
-    n8n_chart_version       = "1.11.0-preview.workerpools.1"
+    n8n_chart_version       = "2.0.0-preview.workerpools.1"
     n8n_worker_keda_enabled = false
     n8n_worker_pools = [
       { name = "heavy", min_replicas = 2, max_replicas = 6 },
@@ -2464,7 +2399,7 @@ run "worker_pools_with_generic_prerelease_chart_fails_precondition" {
   # ships under the same scheme as a numbered release and proves nothing about
   # queueMode.workerGroups, so it needs n8n_worker_pools_chart_verified too.
   variables {
-    n8n_chart_version = "1.12.0-rc.1"
+    n8n_chart_version = "2.1.0-rc.1"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
@@ -2476,9 +2411,9 @@ run "worker_pools_with_generic_prerelease_chart_fails_precondition" {
 run "worker_pools_with_build_metadata_chart_fails_precondition" {
   command = plan
 
-  # "+build" metadata is not a prerelease: Helm resolves it to plain 1.11.0.
+  # "+build" metadata is not a prerelease: Helm resolves it to plain 2.0.0.
   variables {
-    n8n_chart_version = "1.11.0+build.5"
+    n8n_chart_version = "2.0.0+build.5"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
@@ -2494,7 +2429,7 @@ run "worker_pools_with_external_tls_redis_plans_cleanly" {
   # password Secret, so no TriggerAuthentication exists and the pool metadata
   # carries enableTLS the same way the default worker does.
   variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
+    n8n_chart_version     = "2.0.0-preview.workerpools.1"
     create_redis_instance = false
     redis_host            = "redis.example.internal"
     redis_tls_enabled     = true
