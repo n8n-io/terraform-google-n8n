@@ -63,14 +63,20 @@ release channel rather than pinning a Kubernetes minor directly:
 | `gke_maintenance_recurring_window` / `gke_maintenance_exclusions` | `null` / `[]` (no restriction) | Not a version pin. The recurring window confines non-emergency maintenance to a set time. Exclusions, which require the window, hold upgrades back for a limited period: `NO_MINOR_UPGRADES` holds the minor until at most its end of support, and `NO_UPGRADES` lasts at most 90 days. Once the minor's support ends, GKE forces the upgrade, and a `NO_UPGRADES` exclusion can defer that by at most 90 days. See `docs/troubleshooting.md` for delaying an upgrade past a business-critical period. |
 
 Since n8n-io/terraform-google-n8n#55, `google_container_cluster.n8n` (`gke.tf`)
-creates the cluster without a default node pool at all, which needs a
-control-plane version of `1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`,
-and `EXTENDED` currently default new clusters above that floor; `STABLE`
-currently does not, so `gke.tf` carries a `precondition` rejecting
-`gke_release_channel = "STABLE"` with `gke_min_master_version` left empty.
-Check <https://docs.cloud.google.com/kubernetes-engine/docs/release-notes>
-for each channel's current default before relying on this table being
-current.
+creates the cluster without a default node pool at all when
+`local.gke_no_default_pool` is true, which needs a control-plane version of
+`1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`, and `EXTENDED` currently
+default new clusters above that floor; `STABLE` currently does not, so
+`local.gke_no_default_pool` is false exactly when
+`gke_release_channel = "STABLE"` and `gke_min_master_version` is left empty,
+and `gke.tf` falls back to the pre-#55 legacy shape
+(`remove_default_node_pool = true`, `initial_node_count = 1`, a
+cluster-level `node_config`) in that one case, accepting the provider's
+deprecation warning on `remove_default_node_pool` there. Check
+<https://docs.cloud.google.com/kubernetes-engine/docs/release-notes> for
+each channel's current default before relying on this table being current;
+once `STABLE`'s own default reaches the floor, `local.gke_no_default_pool`
+and the legacy branch it drives should be deleted.
 
 ## CI toolchain (`.github/workflows/terraform-tests.yml`)
 
