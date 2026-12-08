@@ -665,7 +665,7 @@ resource "helm_release" "n8n" {
         # Points at the single key mounted read-only from
         # n8n_credentials_overwrite_secret_ref above; the module never reads
         # or renders the Secret's own JSON payload, only this file path.
-        local.n8n_credentials_overwrite_enabled ? { CREDENTIALS_OVERWRITE_DATA_FILE = local.n8n_credentials_overwrite_mount.mountPath } : {},
+        local.n8n_credentials_overwrite_env,
         # One file only: the merged bundle when n8n_extra_ca_pem is set (it
         # already contains the Redis CA), else the Redis CA alone (locals.tf).
         local.n8n_node_extra_ca_certs_env,

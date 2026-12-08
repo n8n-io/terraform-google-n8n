@@ -722,6 +722,10 @@ locals {
     readOnly  = true
   } : null
 
+  n8n_credentials_overwrite_env = local.n8n_credentials_overwrite_enabled ? {
+    CREDENTIALS_OVERWRITE_DATA_FILE = local.n8n_credentials_overwrite_mount.mountPath
+  } : {}
+
   # ── Extra CA bundle (n8n_extra_ca_pem) ────────────────────────────────────
   # Node reads one NODE_EXTRA_CA_CERTS file, so the managed Memorystore CA (when
   # present) and the caller's PEM are concatenated into one module-managed
