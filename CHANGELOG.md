@@ -33,8 +33,10 @@ this project adheres to the stability contract in
   feature (`queueMode.workerGroups`, n8n-io/n8n-hosting#189) exists only on
   the chart's `preview/worker-pools` branch, which predates chart 2.0's env
   model and has not been rebased onto it, so no chart build both renders
-  the feature and clears this new floor. See
-  `examples/worker-pools/README.md`.
+  the feature and clears this new floor. An existing `n8n_worker_pools`
+  deployment has no in-place upgrade path and no workaround: stay on module
+  `0.2.0` until a chart 2.x build that renders `queueMode.workerGroups` is
+  published. See `examples/worker-pools/README.md`.
 
 ### Changed
 

@@ -114,16 +114,15 @@ Chart `2.0.0` configures task runners the way n8n 3.x expects
 (`N8N_RUNNERS_MODE=external` on main, no runner token on main, no
 `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS`). An n8n 2.x main then starts a task
 runner anyway and stops at startup with a missing-auth-token error, so the
-release never becomes ready. `terraform plan` now fails when a pinned
-`n8n_chart_version` is chart major 2 or higher (the default, `2.0.0`) and
-`n8n_image_tag` reads as a version below `3.0` (a precondition on
-`helm_release.n8n`). For a custom image whose `n8n_image_tag` carries no
-version, `n8n_task_runner_image_tag` is checked instead, since that is
-where this module's docs tell you to put the underlying n8n version. An
-unset `n8n_image_tag` is never checked: the chart's own n8n 3.x `appVersion`
-applies. This check does not apply to `examples/worker-pools`, which still
-pins a chart `1.x` worker-pools preview build and expects n8n 2.x like every
-other chart `1.x` release.
+release never becomes ready. `n8n_chart_version`'s own validation already
+requires chart major 2 or higher for every deployment (see "Moving from
+chart 1.x to 2.0" above), so `terraform plan` now unconditionally fails
+whenever `n8n_image_tag` reads as a version below `3.0` (a precondition on
+`helm_release.n8n`), with no exemption. For a custom image whose
+`n8n_image_tag` carries no version, `n8n_task_runner_image_tag` is checked
+instead, since that is where this module's docs tell you to put the
+underlying n8n version. An unset `n8n_image_tag` is never checked: the
+chart's own n8n 3.x `appVersion` applies.
 
 ### Pruning needs `n8n_pruning_enabled`
 
@@ -988,16 +987,17 @@ earlier commit of this unreleased module; a fresh apply is not affected.
 
 Later applies on the new chart have no such effect.
 
-### Pausing worker autoscaling (chart 1.13.0 and later)
+### Pausing worker autoscaling
 
-Pause needs chart `1.13.0` or newer. Charts before `1.12.0` ignore the key.
-Chart `1.12.0` reads it but still sets the worker replica count on every Helm
-upgrade, so a later apply while paused overrides the held count.
-`check.worker_keda_pause_requires_a_supported_chart` warns at plan time for
-an older chart from the default repository. This includes
-`examples/worker-pools`' `1.11.0-preview.workerpools.1` pin. Only the default
-worker Deployment is paused: `n8n_worker_pools` pools keep scaling on their
-own `ScaledObject`s.
+Pause needs chart `1.13.0` or newer: charts before `1.12.0` ignore the key
+entirely, and `1.12.0` reads it but still sets the worker replica count on
+every Helm upgrade, so a later apply while paused overrides the held count.
+`n8n_chart_version`'s own major-2 floor (see "Moving from chart 1.x to 2.0"
+above) puts every chart this module accepts well past `1.13.0`, so that
+floor cannot be missed by any valid configuration any more; the module no
+longer carries a plan-time check for it. Only the default worker Deployment
+is paused: `n8n_worker_pools` pools keep scaling on their own
+`ScaledObject`s.
 
 `n8n_worker_keda_pause = true` maps to the chart's `keda.worker.pause` and
 annotates the worker `ScaledObject` with `autoscaling.keda.sh/paused=true`, so
@@ -1376,12 +1376,10 @@ On an existing deployment, one apply that sets
 To keep that window safe, switch when load is low. To stop KEDA from adding
 default workers during the switch, set `n8n_worker_keda_pause = true` in a
 separate apply first, and set it back to `false` after the switch. That
-input pauses only the default worker Deployment, not `n8n_worker_pools`,
-and needs `n8n_chart_version` 1.13.0 or newer (the default is 1.16.0).
-Older charts ignore the pause, and chart 1.12.0 overwrites the held worker
-count on every Helm upgrade, including the switch itself
-(`check.worker_keda_pause_requires_a_supported_chart` warns). On an older
-chart, rely on switching when load is low.
+input pauses only the default worker Deployment, not `n8n_worker_pools`.
+The default `n8n_chart_version`, `2.0.0`, is well past the `1.13.0` floor
+pause needs (see "Pausing worker autoscaling" above); on an older,
+unaccepted chart pin it would not apply at all.
 
 To switch without a credential change during the switch, follow these steps:
 
