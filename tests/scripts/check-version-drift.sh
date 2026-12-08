@@ -158,12 +158,12 @@ check_keda_chart
 
 # ── GKE release channel supported versions ─────────────────────────────────
 # This module tracks a release channel (gke_release_channel, default
-# REGULAR), not a fixed Kubernetes minor the way EKS's kubernetes_version
+# STABLE), not a fixed Kubernetes minor the way EKS's kubernetes_version
 # does, so there is nothing numeric to diff here. Report the configured
 # channel as informational only; a channel change is a deliberate decision,
 # not something this script can flag as "behind".
 
-current_channel="$(tf_var_default variables_gcp.tf gke_release_channel 2>/dev/null || echo "REGULAR")"
+current_channel="$(tf_var_default variables_gcp.tf gke_release_channel 2>/dev/null || echo "STABLE")"
 echo "INFO:  GKE release channel is ${current_channel} (no fixed Kubernetes minor to diff; see docs/versioning.md)"
 
 # ── Summary ──────────────────────────────────────────────────────────────

@@ -106,6 +106,17 @@ this project adheres to the stability contract in
   `examples/medium` as real callers. Chart 2.0's strict values schema means
   a retired or misspelt key now fails here instead of at apply. No change
   for callers.
+- `gke_maintenance_recurring_window` and `gke_maintenance_exclusions` confine
+  non-emergency GKE node and control-plane maintenance to a caller-chosen
+  window and/or hold it off entirely across a specific period, instead of
+  landing whenever GKE schedules it (a node-pool upgrade surges and drains
+  pods, restarting n8n's main, worker, and webhook-processor pods). Both
+  default to a shape (`null` / `[]`) that renders no `maintenance_policy`
+  block, so existing deployments see no plan change until set. Ignored when
+  `create_gke = false`; the existing `gke_tuning_ignored_when_existing` check
+  now also warns on these two when set alongside a customer-managed cluster.
+  See "Seeing and delaying an upcoming GKE upgrade" in
+  `docs/troubleshooting.md`. Closes n8n-io/terraform-google-n8n#60.
 
 ### Changed
 
@@ -117,6 +128,41 @@ this project adheres to the stability contract in
   update of the namespace that stores the new timeout. If a destroy still
   ends with `context deadline exceeded` on the namespace, re-run
   `terraform destroy`.
+
+- **Breaking:** `gke_release_channel`'s default changed from `"REGULAR"` to
+  `"STABLE"`. `STABLE` reaches a given Kubernetes minor later than
+  `REGULAR`, after `REGULAR` has already run it, leaving more time to check
+  the pinned `keda_chart_version` and `n8n_chart_version` against each minor
+  before it reaches production.
+
+  **Upgrade note:** moving to a slower channel is documented by Google as
+  not a downgrade: an existing cluster stays on its current Kubernetes
+  version until the new channel offers it, or until you upgrade the control
+  plane yourself into the new channel's range; GKE may reject the channel
+  change outright in the meantime. This module has not live-verified that
+  transition against a real cluster; see "Switching gke_release_channel to a
+  slower channel on an existing cluster" in `docs/troubleshooting.md`.
+  Callers who want to keep the previous default's upgrade timing must set
+  `gke_release_channel = "REGULAR"` explicitly before applying this version.
+
+- **Breaking:** `gke_release_channel` no longer accepts `"UNSPECIFIED"` (the
+  deprecated "no channel" option); it now validates at plan time and only
+  accepts `"RAPID"`, `"REGULAR"`, `"STABLE"`, or `"EXTENDED"`. A caller
+  relying on `"UNSPECIFIED"` to pin a version must pick a channel and use
+  `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
+  `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it in place instead. `EXTENDED` is
+  now documented: it adds a per-cluster fee and keeps minor upgrades through
+  extended support, about 10 months past standard support.
+
+- `gke_min_master_version` now validates at plan time: it must be empty, or
+  a version like `"1.34"` or `"1.34.5-gke.1234"`, instead of failing only at
+  apply against the GKE API.
+
+- `keda_chart_version` and `n8n_chart_version`'s descriptions now note that
+  GKE moves the cluster's Kubernetes minor on `gke_release_channel`'s own
+  schedule, independent of these pins, so review them on each GKE upgrade,
+  not only when deliberately bumping the chart.
+
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's

@@ -210,6 +210,90 @@ See also
 [Workload Identity: pods can't reach Cloud SQL or GCS](#workload-identity-pods-cant-reach-cloud-sql-or-gcs)
 above for the general annotation/ServiceAccount-mismatch case.
 
+## Seeing and delaying an upcoming GKE upgrade
+
+**Symptom**
+
+A node-pool or control-plane upgrade lands during business hours: node
+upgrades surge and drain pods, which restarts n8n's main, worker, and
+webhook-processor pods.
+
+**Cause**
+
+`gke_release_channel` (default `STABLE`) puts the cluster on Google's own
+upgrade cadence for that channel. GKE schedules non-emergency maintenance
+whenever it likes unless you tell it otherwise, and once a Kubernetes
+minor's support window ends GKE force-upgrades nodes regardless of channel
+or any auto-upgrade setting.
+
+**See it coming**
+
+- `gcloud container clusters describe <cluster> --region=<gcp_region> --format='value(currentMasterVersion,releaseChannel.channel)'`
+  shows the current control-plane version and channel.
+- `gcloud container get-server-config --region=<gcp_region> --format='yaml(channels)'`
+  lists each channel's currently offered version range, so you can see
+  whether the cluster's minor is near a channel's upper bound.
+- GKE also logs upgrade events to Cloud Logging (filter
+  `resource.type="k8s_cluster" jsonPayload.type="UpgradeEvent"`) ahead of an
+  automatic upgrade, and the
+  [release schedule](https://cloud.google.com/kubernetes-engine/docs/release-schedule)
+  shows each channel's planned availability and end-of-support dates for a
+  given minor.
+
+**Fix**
+
+Set `gke_maintenance_recurring_window` to confine non-emergency maintenance
+to a window you choose (e.g. a weekly low-traffic slot), and/or add an entry
+to `gke_maintenance_exclusions` to hold maintenance off entirely across a
+specific period (a release, a freeze, a migration). A `scope =
+"NO_MINOR_UPGRADES"` or `"NO_MINOR_OR_NODE_UPGRADES"` exclusion also holds
+the cluster's Kubernetes minor in place without pinning
+`gke_min_master_version`. Both are ignored when `create_gke = false`;
+configure maintenance on the existing cluster out of band instead.
+
+**Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
+extended support) ends, GKE force-upgrades nodes regardless of any
+exclusion; a `"NO_UPGRADES"` exclusion active at that point can delay the
+forced upgrade by at most 90 days, not indefinitely. Plan a deliberate
+chart/version requalification before that window runs out rather than
+relying on the exclusion alone.
+
+## Switching `gke_release_channel` to a slower channel on an existing cluster
+
+**Symptom**
+
+You change `gke_release_channel` (e.g. from `REGULAR` to `STABLE`, this
+module's default since the breaking change in CHANGELOG.md) on a cluster
+already running a Kubernetes minor the new channel does not currently offer.
+
+**Cause / expected behavior**
+
+Per Google's documentation on
+[release channels](https://cloud.google.com/kubernetes-engine/docs/concepts/release-channels),
+moving to a slower channel is not a downgrade: GKE does not roll the
+control plane or nodes back to a version the new channel offers. Instead the
+cluster stays on its current version until either the new channel starts
+offering it, or you upgrade the control plane yourself to a version already
+inside the new channel's range. GKE may reject the channel change outright
+while the current version is unavailable on the target channel, depending on
+how far out of range it is.
+
+This module has not live-verified this transition against a real cluster;
+treat it as Google's documented behavior, not as something this module's
+test suite proves.
+
+**Fix**
+
+Before switching to a slower channel, compare the cluster's current version
+(`gcloud container clusters describe <cluster> --region=<gcp_region>
+--format='value(currentMasterVersion)'`) against the target channel's
+offered range (`gcloud container get-server-config`, above). If the current
+version is already inside that range, the switch is a no-op for version
+selection. If it is not, expect the channel change to either be rejected or
+to leave the cluster on its current version until the slower channel catches
+up; plan for that wait rather than assuming an immediate change takes
+effect.
+
 ## Referenced Secret errors (PostgreSQL, Redis, GCS HMAC, license, core, credential overwrites)
 
 **Symptom**
