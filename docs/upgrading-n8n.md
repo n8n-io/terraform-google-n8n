@@ -125,12 +125,21 @@ upgraded from 6.x state, turning `gke_enable_private_nodes` off on 8.x,
 `REMOVE_PEERING` (the module does not use it yet), and any API-side default
 that Google may add for existing resources after the upgrade.
 
-Known warning: from provider 8.9.0, `google_container_cluster`'s
-`remove_default_node_pool` (`gke.tf`) is deprecated, so `terraform validate`
-and `terraform plan` print a deprecation warning. The argument still works.
-The replacement the provider suggests (omit `initial_node_count` and
-`node_config`) needs GKE 1.36.4-gke.1469000 or later, so the module keeps
-the current setting for now.
+Resolved: from provider 8.9.0 through this module's own `~> 8.9` floor
+(n8n-io/terraform-google-n8n#55), `gke.tf` no longer sets
+`remove_default_node_pool`/`initial_node_count`, or the cluster-level
+`node_config` block, so `terraform validate` and `terraform plan` no longer
+print the deprecation warning. On an existing cluster, upgrading to this
+module version plans no change to `google_container_cluster.n8n`: the
+default node pool was already deleted by `remove_default_node_pool = true`
+on the first apply, and the removed fields are now simply unmanaged rather
+than re-sent with a different value (see
+[`docs/build-time-decisions.md`](./build-time-decisions.md) for the
+diff-suppression and `Optional`/`Computed` mechanics this relies on). A
+*new* cluster instead takes the no-default-pool create path, which needs
+GKE `1.36.4-gke.1469000` or later; `gke.tf` rejects the one default
+combination known to land below that today
+(`gke_release_channel = "STABLE"` with `gke_min_master_version` unset).
 
 ## Moving from KEDA chart 2.20.1 to 2.21.0
 

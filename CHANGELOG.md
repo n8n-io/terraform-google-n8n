@@ -13,6 +13,35 @@ this project adheres to the stability contract in
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
+- **`hashicorp/google`/`hashicorp/google-beta` floor raised from `~> 8.0` to
+  `~> 8.9`.** `google_container_cluster.n8n` (`gke.tf`) no longer sets
+  `remove_default_node_pool`/`initial_node_count`, or a cluster-level
+  `node_config` block; the cluster is now created without a default node
+  pool at all, the provider's documented replacement for
+  `remove_default_node_pool` (deprecated from 8.9.0) (n8n-io/terraform-google-n8n#55).
+  `terraform validate`/`terraform plan` no longer print the deprecation
+  warning this module has carried since the 0.2.0 provider-floor raise to
+  `~> 8.0`. On an existing cluster this plans no change: the default pool
+  was already removed on the first apply, so dropping these fields from
+  config just stops managing attributes that already do nothing; see
+  `docs/build-time-decisions.md` for the diff-suppression and
+  `Optional`/`Computed` mechanics this relies on, and
+  `docs/upgrading-n8n.md` for the full note. A *new* cluster instead needs
+  GKE `1.36.4-gke.1469000` or later; `gke.tf` adds a `precondition`
+  rejecting the one default combination
+  (`gke_release_channel = "STABLE"` with `gke_min_master_version` unset)
+  known to land below that floor today. **Not yet verified against a real
+  cluster created on `6.x`/`8.7.0` state** — only plan-time/mocked tests ran;
+  see `docs/build-time-decisions.md`. **Checkov regression, not suppressed:**
+  `CKV_GCP_69` ("Ensure the GKE Metadata Server is Enabled") now fails on
+  `google_container_cluster.n8n`, because it has no `node_config` to inspect
+  (its sibling checks `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not
+  `FAILED`, for the same absence, deferring to the managed node pool's own
+  `node_config`, which still sets `workload_metadata_config` unchanged).
+  `tests/scripts/check-checkov.sh` fails on this one check; see `gke.tf`'s
+  resource comment. No `checkov:skip` was added; a maintainer needs to
+  decide whether to accept this as a checkov false positive (and adjust the
+  CI gate) or file it upstream.
 
 ## [0.2.0] - 2026-10-31
 

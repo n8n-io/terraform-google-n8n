@@ -1,7 +1,8 @@
 # ── GKE cluster + node pool ───────────────────────────────────────────────────
 # Regional, VPC-native cluster with Workload Identity enabled. Node-pool
-# autoscaling is native to GKE. The default node pool is removed and a managed
-# pool is attached so its shape is fully declared here.
+# autoscaling is native to GKE. The cluster is created without a default node
+# pool at all (initial_node_count and node_config omitted below) and a
+# managed pool is attached so its shape is fully declared here.
 #
 # create_gke gates the cluster, node pool, node service account, and node IAM
 # as a single unit (D3): with create_gke = false the caller supplies an
@@ -26,6 +27,24 @@
 # permissive policy would add an API dependency and a cluster field with no
 # actual admission protection; document and let interested operators layer it
 # on deliberately once they have a policy to enforce.
+
+# Known, unsuppressed Checkov regression from omitting node_config below
+# (n8n-io/terraform-google-n8n#55): CKV_GCP_69 ("Ensure the GKE Metadata
+# Server is Enabled") supports both google_container_cluster and
+# google_container_node_pool, but unlike its CKV_GCP_68/CKV_GCP_72 siblings
+# (which return UNKNOWN, not FAILED, when a cluster resource has no
+# node_config at all, deferring to the node pool), its own check always
+# returns FAILED when node_config is absent
+# (checkov/terraform/checks/resource/gcp/GKEMetadataServerIsEnabled.py).
+# google_container_node_pool.n8n below still sets workload_metadata_config,
+# unchanged; the finding is purely about the cluster resource no longer
+# carrying a redundant copy of it, which the provider's own
+# remove_default_node_pool deprecation guidance (schema Deprecated string on
+# that field) asks modules to drop. No `checkov:skip` is added here per this
+# change's explicit instructions; `tests/scripts/check-checkov.sh` fails on
+# this one check until a maintainer decides whether to accept it as a
+# checkov false positive (and adjust the CI gate/baseline accordingly) or
+# file it upstream.
 resource "google_container_cluster" "n8n" {
   count = var.create_gke ? 1 : 0
 
@@ -40,9 +59,15 @@ resource "google_container_cluster" "n8n" {
   network    = local.effective_network_self_link
   subnetwork = local.effective_subnetwork_self_link
 
-  # Manage the node pool as a separate resource.
-  remove_default_node_pool = true
-  initial_node_count       = 1
+  # initial_node_count and node_config are both omitted (rather than the
+  # deprecated remove_default_node_pool = true + initial_node_count = 1) so
+  # GKE creates the cluster without a default node pool in the first place.
+  # The provider deprecated remove_default_node_pool from 8.9.0 in favor of
+  # this; the replacement needs a control-plane version of
+  # 1.36.4-gke.1469000 or later. See the precondition at the bottom of this
+  # resource for the one default combination (gke_release_channel = STABLE
+  # with gke_min_master_version unset) known to land below that floor today,
+  # and docs/build-time-decisions.md for the full writeup.
 
   deletion_protection = var.gke_deletion_protection
 
@@ -87,26 +112,6 @@ resource "google_container_cluster" "n8n" {
   datapath_provider = "ADVANCED_DATAPATH"
   network_policy {
     enabled = false
-  }
-
-  # CKV_GCP_69: the default node pool this template configures is removed
-  # immediately (remove_default_node_pool below), but Checkov inspects this
-  # cluster-level template independently of the actual managed node pool's own
-  # workload_metadata_config (which already sets GKE_METADATA); keep both in
-  # sync so the metadata server posture is explicit at every level GKE reads
-  # node_config from.
-  node_config {
-    workload_metadata_config {
-      mode = "GKE_METADATA"
-    }
-
-    # CKV_GCP_68/CKV_GCP_72: kept in sync with the managed node pool's own
-    # shielded_instance_config below so this otherwise-unused template does
-    # not read as a regression on either check.
-    shielded_instance_config {
-      enable_secure_boot          = true
-      enable_integrity_monitoring = true
-    }
   }
 
   # gke_enable_private_endpoint (default false, preserving the current
@@ -192,15 +197,20 @@ resource "google_container_cluster" "n8n" {
 
   resource_labels = local.gcp_labels
 
-  # GKE reports the remaining node pool's config as the cluster's node_config
-  # once the default pool is removed, so resource_labels set on
-  # google_container_node_pool.n8n (e.g. goog-partner-solution) show up here
-  # and the cluster would plan to strip them on every run. Applying that diff
-  # fails with "Node pool \"default-pool\" not found on update", because the
-  # provider sends cluster node_config changes to the deleted default pool.
-  # The node pool owns these labels, so the cluster template ignores them.
+  # Precondition instead of a check at the top of this file: GKE's STABLE
+  # channel currently defaults new clusters to a control-plane version older
+  # than 1.36.4-gke.1469000, the floor this cluster's no-default-node-pool
+  # create path (initial_node_count/node_config both omitted above) needs.
+  # RAPID, REGULAR, and EXTENDED currently default above that floor; an
+  # explicit gke_min_master_version is the caller's own informed choice
+  # (docs/versioning.md already asks callers to confirm their channel still
+  # offers a pinned minor), so only the STABLE-with-no-override combination
+  # is checked here. See docs/build-time-decisions.md.
   lifecycle {
-    ignore_changes = [node_config[0].resource_labels]
+    precondition {
+      condition     = !(var.gke_release_channel == "STABLE" && var.gke_min_master_version == "")
+      error_message = "gke_release_channel = \"STABLE\" with gke_min_master_version left empty lets GKE pick the STABLE channel's own default control-plane version for a new cluster. That default is currently older than 1.36.4-gke.1469000, the floor the provider needs to create a cluster without a default node pool. Set gke_min_master_version to an explicit 1.36.4-gke.1469000-or-later version, or switch gke_release_channel to REGULAR or RAPID. See https://docs.cloud.google.com/kubernetes-engine/docs/release-notes for current channel defaults, and docs/build-time-decisions.md."
+    }
   }
 
   # PSA peering must exist before the cluster if Cloud SQL/Memorystore are
