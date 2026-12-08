@@ -139,9 +139,11 @@ this project adheres to the stability contract in
   not a downgrade: an existing cluster stays on its current Kubernetes
   version until the new channel offers it, or until you upgrade the control
   plane yourself into the new channel's range; GKE may reject the channel
-  change outright in the meantime. This module has not live-verified that
-  transition against a real cluster; see "Switching gke_release_channel to a
-  slower channel on an existing cluster" in `docs/troubleshooting.md`.
+  change outright in the meantime. A live check on a cluster whose version
+  was already inside the `STABLE` range accepted `REGULAR` to `STABLE` as an
+  in-place change with no version change; the not-yet-offered case was not
+  exercised. See "Switching gke_release_channel to a slower channel on an
+  existing cluster" in `docs/troubleshooting.md`.
   Callers who want to keep the previous default's upgrade timing must set
   `gke_release_channel = "REGULAR"` explicitly before applying this version.
 
