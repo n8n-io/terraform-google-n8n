@@ -9,10 +9,11 @@
 #
 # N8N_CHART_DIR=/path/to/n8n-hosting/charts/n8n: reads the candidate side
 # from that local chart checkout's values.yaml instead of pulling
-# <candidate-version> from the registry (chart 2.0 is unreleased at the time
-# this script targets it, n8n-io/n8n-hosting#250). <candidate-version> is
-# still required and used only to label the diff output in this mode. The
-# pinned side always comes from the registry.
+# <candidate-version> from the registry. Useful for an unreleased candidate
+# (a local clone of n8n-hosting `main`, or a release candidate) that is not
+# yet published to the registry. <candidate-version> is still required and
+# used only to label the diff output in this mode. The pinned side always
+# comes from the registry.
 #
 # Exit codes:
 #   0  both `helm show values` calls succeeded and diff ran (regardless of

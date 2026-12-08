@@ -59,8 +59,9 @@ this project adheres to the stability contract in
   image that omits Python instead (`n8n_task_runner_image_repository` /
   `n8n_task_runner_image_tag`). Ports terraform-aws-n8n#206.
 - **Breaking:** default `n8n_chart_version` moves to `2.0.0`, tracking
-  n8n-hosting's chart 2.0 line (merged to `main`, still unreleased as of
-  this entry). This module drops chart 1.x support with this release:
+  n8n-hosting's chart 2.0 line, shipped as the tagged
+  [`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
+  release. This module drops chart 1.x support with this release:
   there is no dual 1.x/2.x code path, and a chart pinned below `2.0.0` is
   unsupported. Internally the module now folds `n8n_extra_env`,
   `n8n_worker_extra_env`, and `n8n_worker_pools[*].extra_env` into the
@@ -89,9 +90,9 @@ this project adheres to the stability contract in
   token. An unset `n8n_image_tag` is never checked, since the chart's own
   n8n 3.x `appVersion` then applies. Ports terraform-aws-n8n#206. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#moving-from-chart-1x-to-20)
-  for the full contract. Nothing here has been applied to a live
-  deployment; this is a code and documentation change against an
-  unreleased chart line.
+  for the full contract. Verified by rendering the module's values against
+  the real `v2.0.0` tag (`N8N_CHART_DIR`); nothing here has been applied to
+  a live deployment.
 - **Breaking:** the module no longer sets `pdb.enabled`/`pdb.minAvailable` on
   the chart's main Helm values; chart 2.0 gates its own main
   `PodDisruptionBudget` on whether main can run more than one pod

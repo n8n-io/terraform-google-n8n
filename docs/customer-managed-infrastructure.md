@@ -237,7 +237,7 @@ Typed existing-Secret references cover every credential family:
 
 The module never reads the contents of any referenced Secret; it only passes
 the reference through to the n8n Helm chart (or, for
-`n8n_license_cert_secret_ref`, into `config.extraEnv`).
+`n8n_license_cert_secret_ref`, into `env.shared`).
 
 Workload Identity binds the n8n Kubernetes ServiceAccount to a Google service
 account regardless of GKE ownership, normalized to the effective (managed or
@@ -288,8 +288,8 @@ a substitute for the add-on's grant.
 private mirror or a custom image (for example one with community packages
 baked in via `n8n_custom_extensions_path`). `n8n_image_pull_secrets` passes
 straight through to the chart's native `imagePullSecrets` value (chart 2.0,
-n8n-io/n8n-hosting#180), attached to every n8n pod and the chart's own
-ServiceAccount; the module does not take over ServiceAccount ownership.
+n8n-io/n8n-hosting#180), attached to every n8n pod; the module does not take
+over ServiceAccount ownership.
 
 `n8n_execution_data_storage_mode = "s3"` reuses the effective GCS bucket,
 HMAC identity, and Secret contract this module already configures for binary

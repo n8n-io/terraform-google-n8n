@@ -65,8 +65,8 @@ edition that supports single-main.
 3. **Expected result:** `n8n-main` scales to exactly 1 replica, rollout
    strategy is `Recreate`, no main PodDisruptionBudget exists (the chart
    renders none at one replica, decision 0004), and `multiMain.enabled` is
-   `false` (`kubectl get deployment n8n-main -o
-   jsonpath='{.spec.strategy.type}'`, `kubectl get pdb -n <namespace>`).
+   `false` (`kubectl get deployment n8n-main -n <namespace> -o
+   jsonpath='{.spec.strategy.type}'`, `kubectl get pdb n8n-main -n <namespace>` returns NotFound).
 4. Trigger a rollout (e.g. `kubectl rollout restart deployment/n8n-main -n
    <namespace>`) and confirm the editor and REST API are briefly unreachable
    during the recreate, then recover.
