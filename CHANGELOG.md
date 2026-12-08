@@ -248,6 +248,18 @@ this project adheres to the stability contract in
   `/webhook` also sent test webhooks (`/webhook-test`) to the webhook
   processors.
 
+- `tests/scripts/smoke-test.sh` no longer skips the multi-main leader check
+  on a healthy long-running deployment. The check looked for `Leader is now
+  this instance` in the main pod's last 100 log lines, but n8n logs that
+  line once, when a pod becomes leader, so it scrolled out on any
+  long-running deployment. It never appeared at all with `n8n_log_level`
+  above `info` or file-only log output. The check now reads n8n's leader
+  key (`<prefix>:main_instance_leader`) from Redis, inside a main pod with
+  `kubectl exec`, using the pod's own Redis settings so the password never
+  reaches your machine or the output. It warns when no leader key is
+  observed after about 10 seconds. Ported from `terraform-aws-n8n` #221. No
+  Terraform input, output, or resource changes.
+
 ## [0.2.0] - 2026-10-31
 
 ### Added
