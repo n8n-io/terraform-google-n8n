@@ -14,38 +14,46 @@ this project adheres to the stability contract in
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
 - **`hashicorp/google`/`hashicorp/google-beta` floor raised from `~> 8.0` to
-  `~> 8.9`.** `google_container_cluster.n8n` (`gke.tf`) no longer sets
-  `remove_default_node_pool`/`initial_node_count`, or a cluster-level
-  `node_config` block; the cluster is now created without a default node
-  pool at all, the provider's documented replacement for
-  `remove_default_node_pool` (deprecated from 8.9.0) (n8n-io/terraform-google-n8n#55).
-  `terraform validate`/`terraform plan` no longer print the deprecation
-  warning this module has carried since the 0.2.0 provider-floor raise to
-  `~> 8.0`. On an existing cluster this plans no change: the default pool
-  was already removed on the first apply, so dropping these fields from
-  config just stops managing attributes that already do nothing; see
-  `docs/build-time-decisions.md` for the diff-suppression and
-  `Optional`/`Computed` mechanics this relies on, and
-  `docs/upgrading-n8n.md` for the full note. A *new* cluster instead needs
-  GKE `1.36.4-gke.1469000` or later; `gke.tf` adds a `precondition`
-  rejecting the one default combination
-  (`gke_release_channel = "STABLE"` with `gke_min_master_version` unset)
-  known to land below that floor today. **Verified live on 2026-12-08**
-  against a cluster created by the previous module code (`1.36.4-gke.2377003`,
+  `~> 8.9`.** `google_container_cluster.n8n` (`gke.tf`) now gates
+  `remove_default_node_pool`/`initial_node_count`/the cluster-level
+  `node_config` block on a new `local.gke_no_default_pool`: when true (every
+  `gke_release_channel` except `STABLE` with `gke_min_master_version` left
+  empty), all three are omitted and the cluster is created without a default
+  node pool at all, the provider's documented replacement for
+  `remove_default_node_pool` (deprecated from 8.9.0); when false (that one
+  `STABLE`-without-override combination, whose own default control-plane
+  version is currently below the floor the no-default-pool path needs), the
+  pre-#55 legacy shape is used instead and still prints the provider's
+  deprecation warning (n8n-io/terraform-google-n8n#55). `terraform plan` no
+  longer prints that warning in the common (`true`) case; `terraform
+  validate` never prints it either way for this attribute now, since
+  Terraform's `validate`-time deprecation scan only matches a literal
+  constant assignment, not a conditional expression - `terraform plan` is
+  the one that evaluates `local.gke_no_default_pool` and reflects it
+  correctly (verified directly against both branches). On an existing
+  cluster this plans no change in either steady-state branch: the default
+  pool was already removed/deleted on the first apply either way, so the
+  `true` branch just stops managing attributes that already do nothing, and
+  the `false` branch resends the same literal values the cluster already
+  has in state; see `docs/build-time-decisions.md` for the diff-suppression
+  and `Optional`/`Computed` mechanics this relies on, and
+  `docs/upgrading-n8n.md` for the full note. Switching `gke_release_channel`/
+  `gke_min_master_version` so an existing cluster moves between the two
+  branches is not covered and can plan a replacement; see
+  `docs/build-time-decisions.md`. **Verified live on 2026-12-08** against a
+  cluster created by the previous module code (`1.36.4-gke.2377003`,
   `REGULAR`, google provider 8.11.0): the upgrade plan was `0 to add, 1 to
   change, 0 to destroy`, the one in-place change being
   `remove_default_node_pool = true -> null`, and the plan after applying it
   showed no changes. A cluster created on `6.x`/`8.7.0` state specifically
-  was not tested. **Checkov regression, not suppressed:**
-  `CKV_GCP_69` ("Ensure the GKE Metadata Server is Enabled") now fails on
-  `google_container_cluster.n8n`, because it has no `node_config` to inspect
-  (its sibling checks `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not
-  `FAILED`, for the same absence, deferring to the managed node pool's own
-  `node_config`, which still sets `workload_metadata_config` unchanged).
-  `tests/scripts/check-checkov.sh` fails on this one check; see `gke.tf`'s
-  resource comment. No `checkov:skip` was added; a maintainer needs to
-  decide whether to accept this as a checkov false positive (and adjust the
-  CI gate) or file it upstream.
+  was not tested. **Checkov:** `CKV_GCP_69` ("Ensure the GKE Metadata Server
+  is Enabled") fails on `google_container_cluster.n8n` in the `true` branch,
+  because it has no `node_config` to inspect (its sibling checks
+  `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not `FAILED`, for the same
+  absence, deferring to the managed node pool's own `node_config`, which
+  still sets `workload_metadata_config` unchanged). Suppressed with an
+  inline `checkov:skip=CKV_GCP_69` on `google_container_cluster.n8n`; see
+  `gke.tf`'s resource comment for the reasoning.
 
 ## [0.2.0] - 2026-10-31
 

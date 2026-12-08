@@ -41,6 +41,17 @@ variables {
 run "defaults_create_managed_gke_resources" {
   command = plan
 
+  # Pinned explicitly (not relying on var.gke_release_channel's own
+  # default): this run exercises the no-default-pool shape
+  # (local.gke_no_default_pool == true), so it must keep passing whatever
+  # the module's own default channel becomes (n8n-io/terraform-google-n8n#60
+  # moves the default to STABLE, which instead takes the legacy shape -
+  # see "gke_legacy_shape_used_for_stable_channel_without_min_version"
+  # below).
+  variables {
+    gke_release_channel = "REGULAR"
+  }
+
   assert {
     condition     = length(google_container_cluster.n8n) == 1
     error_message = "create_gke defaults to true and must create the GKE cluster."
@@ -70,10 +81,12 @@ run "defaults_create_managed_gke_resources" {
   # baseline (see the security baseline report): client-certificate auth
   # disabled, intranode visibility on, Dataplane V2 with the legacy
   # network-policy add-on left off, and Shielded-node Secure Boot/Integrity
-  # Monitoring on the actual managed node pool (gke.tf omits
-  # initial_node_count and a cluster-level node_config entirely, rather than
-  # the deprecated remove_default_node_pool + initial_node_count, so there is
-  # no default-pool template to assert hardening on; n8n-io/terraform-google-n8n#55).
+  # Monitoring on the actual managed node pool. local.gke_no_default_pool
+  # is true here (REGULAR channel, pinned above), so gke.tf omits
+  # initial_node_count and a cluster-level node_config entirely rather than
+  # the deprecated remove_default_node_pool + initial_node_count: there is
+  # no default-pool template to assert hardening on
+  # (n8n-io/terraform-google-n8n#55).
   assert {
     condition     = google_container_cluster.n8n[0].master_auth[0].client_certificate_config[0].issue_client_certificate == false
     error_message = "Client certificate authentication must stay disabled."
@@ -102,6 +115,68 @@ run "defaults_create_managed_gke_resources" {
   assert {
     condition     = google_container_node_pool.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_node_pool.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
     error_message = "The managed node pool must enable Secure Boot and Integrity Monitoring."
+  }
+}
+
+run "gke_no_default_pool_shape_for_stable_channel_with_explicit_min_version" {
+  command = plan
+
+  # STABLE with an explicit gke_min_master_version is the caller's own
+  # informed choice (local.gke_no_default_pool stays true): still takes the
+  # no-default-pool shape, same as REGULAR/RAPID/EXTENDED.
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = "1.36"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null
+    error_message = "STABLE with an explicit gke_min_master_version must still take the no-default-pool shape: remove_default_node_pool must stay unset."
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "STABLE with an explicit gke_min_master_version must still take the no-default-pool shape: initial_node_count must stay unset."
+  }
+
+  assert {
+    condition     = length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "STABLE with an explicit gke_min_master_version must still take the no-default-pool shape: the cluster must not set a node_config block."
+  }
+}
+
+run "gke_legacy_shape_used_for_stable_channel_without_min_version" {
+  command = plan
+
+  # STABLE's own default control-plane version for a new cluster is
+  # currently older than the no-default-pool floor
+  # (1.36.4-gke.1469000; see local.gke_no_default_pool's comment in
+  # gke.tf), so this one combination falls back to the legacy shape:
+  # remove_default_node_pool = true, initial_node_count = 1, and a
+  # cluster-level node_config mirroring the managed node pool's own.
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = ""
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true
+    error_message = "STABLE with gke_min_master_version unset must fall back to the legacy shape: remove_default_node_pool must be true."
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "STABLE with gke_min_master_version unset must fall back to the legacy shape: initial_node_count must be 1."
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].node_config[0].workload_metadata_config[0].mode == "GKE_METADATA"
+    error_message = "The legacy shape's cluster-level node_config must enable the GKE metadata server (CKV_GCP_69)."
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
+    error_message = "The legacy shape's cluster-level node_config must enable Secure Boot and Integrity Monitoring (CKV_GCP_68/72)."
   }
 }
 

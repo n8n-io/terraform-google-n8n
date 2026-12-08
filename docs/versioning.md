@@ -62,14 +62,20 @@ release channel rather than pinning a Kubernetes minor directly:
 | `gke_min_master_version` | `""` (channel decides) | Verification-required if set to a specific minor: confirm the channel still offers it |
 
 Since n8n-io/terraform-google-n8n#55, `google_container_cluster.n8n` (`gke.tf`)
-creates the cluster without a default node pool at all, which needs a
-control-plane version of `1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`,
-and `EXTENDED` currently default new clusters above that floor; `STABLE`
-currently does not, so `gke.tf` carries a `precondition` rejecting
-`gke_release_channel = "STABLE"` with `gke_min_master_version` left empty.
-Check <https://docs.cloud.google.com/kubernetes-engine/docs/release-notes>
-for each channel's current default before relying on this table being
-current.
+creates the cluster without a default node pool at all when
+`local.gke_no_default_pool` is true, which needs a control-plane version of
+`1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`, and `EXTENDED` currently
+default new clusters above that floor; `STABLE` currently does not, so
+`local.gke_no_default_pool` is false exactly when
+`gke_release_channel = "STABLE"` and `gke_min_master_version` is left empty,
+and `gke.tf` falls back to the pre-#55 legacy shape
+(`remove_default_node_pool = true`, `initial_node_count = 1`, a
+cluster-level `node_config`) in that one case, accepting the provider's
+deprecation warning on `remove_default_node_pool` there. Check
+<https://docs.cloud.google.com/kubernetes-engine/docs/release-notes> for
+each channel's current default before relying on this table being current;
+once `STABLE`'s own default reaches the floor, `local.gke_no_default_pool`
+and the legacy branch it drives should be deleted.
 
 ## CI toolchain (`.github/workflows/terraform-tests.yml`)
 

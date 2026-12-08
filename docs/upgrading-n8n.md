@@ -125,21 +125,28 @@ upgraded from 6.x state, turning `gke_enable_private_nodes` off on 8.x,
 `REMOVE_PEERING` (the module does not use it yet), and any API-side default
 that Google may add for existing resources after the upgrade.
 
-Resolved: from provider 8.9.0 through this module's own `~> 8.9` floor
-(n8n-io/terraform-google-n8n#55), `gke.tf` no longer sets
-`remove_default_node_pool`/`initial_node_count`, or the cluster-level
-`node_config` block, so `terraform validate` and `terraform plan` no longer
-print the deprecation warning. On an existing cluster, upgrading to this
-module version plans no change to `google_container_cluster.n8n`: the
-default node pool was already deleted by `remove_default_node_pool = true`
-on the first apply, and the removed fields are now simply unmanaged rather
-than re-sent with a different value (see
-[`docs/build-time-decisions.md`](./build-time-decisions.md) for the
+Resolved for most deployments: from provider 8.9.0 through this module's
+own `~> 8.9` floor (n8n-io/terraform-google-n8n#55), `gke.tf` no longer
+hardcodes `remove_default_node_pool`/`initial_node_count`, or the
+cluster-level `node_config` block. `local.gke_no_default_pool` is true for
+every `gke_release_channel` except `STABLE` with `gke_min_master_version`
+left empty, and in that (common) case `terraform plan` no longer prints
+the deprecation warning (`terraform validate` never prints it for this
+attribute, in either case: Terraform's `validate`-time deprecation scan
+only matches a literal constant assignment, not a conditional expression).
+On an existing cluster, upgrading to this module version plans no change to
+`google_container_cluster.n8n`: the default node pool was already deleted
+by `remove_default_node_pool = true` on the first apply, and the removed
+fields are now simply unmanaged rather than re-sent with a different value
+(see [`docs/build-time-decisions.md`](./build-time-decisions.md) for the
 diff-suppression and `Optional`/`Computed` mechanics this relies on). A
 *new* cluster instead takes the no-default-pool create path, which needs
-GKE `1.36.4-gke.1469000` or later; `gke.tf` rejects the one default
-combination known to land below that today
-(`gke_release_channel = "STABLE"` with `gke_min_master_version` unset).
+GKE `1.36.4-gke.1469000` or later. `STABLE`'s own default control-plane
+version is currently below that floor, so `gke_release_channel = "STABLE"`
+with `gke_min_master_version` left empty still falls back to the pre-#55
+legacy shape and still prints the deprecation warning; set an explicit
+`gke_min_master_version`, or use `REGULAR`/`RAPID`/`EXTENDED`, to get the
+no-default-pool shape on `STABLE` too.
 
 ## Moving from KEDA chart 2.20.1 to 2.21.0
 
