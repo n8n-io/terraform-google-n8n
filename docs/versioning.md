@@ -24,8 +24,8 @@ upgrade guidance when a bump changes behavior.
 
 | Provider | Current constraint | Tier to bump |
 | --- | --- | --- |
-| `hashicorp/google` | `~> 8.0` | Verification-required (major); patch-safe within `8.x`. Moved from `~> 6.23` after the 7.0 and 8.0 upgrade guides were checked against the module's resources and `docs/build-time-decisions.md`'s provider claims were re-verified against `v8.7.0`. The features that set the old floor (`google_sql_user.password_wo`/`password_wo_version` from 6.23.0, `google_container_cluster.secret_manager_config` from 6.1) exist in 8.x too |
-| `hashicorp/google-beta` | `~> 8.0` | Same as `google`; kept in lockstep |
+| `hashicorp/google` | `~> 8.9` | Verification-required (major); patch-safe within `8.x`. Moved from `~> 6.23` after the 7.0 and 8.0 upgrade guides were checked against the module's resources and `docs/build-time-decisions.md`'s provider claims were re-verified against `v8.7.0`; raised again from `~> 8.0` to `~> 8.9` so `gke.tf` can create the GKE cluster without a default node pool instead of the deprecated `remove_default_node_pool` (n8n-io/terraform-google-n8n#55). The features that set the old floor (`google_sql_user.password_wo`/`password_wo_version` from 6.23.0, `google_container_cluster.secret_manager_config` from 6.1) exist in 8.x too |
+| `hashicorp/google-beta` | `~> 8.9` | Same as `google`; kept in lockstep |
 | `hashicorp/kubernetes` | `~> 3.0` | Verification-required (major); patch-safe within `3.x` |
 | `hashicorp/helm` | `~> 3.0` | Verification-required (major); patch-safe within `3.x` |
 | `gavinbunney/kubectl` | `~> 1.14` | Minor-required: this provider applies the raw Ingress-support CRs (`BackendConfig`/`FrontendConfig`/`ManagedCertificate`); verify `kubectl_manifest` behavior is unchanged before bumping |
@@ -61,6 +61,16 @@ release channel rather than pinning a Kubernetes minor directly:
 | `gke_release_channel` | `STABLE` | Verification-required: switching channel changes which Kubernetes minors GKE auto-upgrades the cluster through. `EXTENDED` gives a minor about 10 more months of security patches past standard support, and adds a per-cluster fee while the cluster's minor is in that extended support period. GKE starts moving clusters to the next minor about 2 months before extended support ends, unless a maintenance exclusion holds the minor until the end date. |
 | `gke_min_master_version` | `""` (channel decides) | Verification-required if set to a specific minor: confirm the channel still offers it. `null`, `"latest"`, and `"-"` are also accepted. |
 | `gke_maintenance_recurring_window` / `gke_maintenance_exclusions` | `null` / `[]` (no restriction) | Not a version pin. The recurring window confines non-emergency maintenance to a set time. Exclusions, which require the window, hold upgrades back for a limited period: `NO_MINOR_UPGRADES` holds the minor until at most its end of support, and `NO_UPGRADES` lasts at most 90 days. Once the minor's support ends, GKE forces the upgrade, and a `NO_UPGRADES` exclusion can defer that by at most 90 days. See `docs/troubleshooting.md` for delaying an upgrade past a business-critical period. |
+
+Since n8n-io/terraform-google-n8n#55, `google_container_cluster.n8n` (`gke.tf`)
+creates the cluster without a default node pool at all, which needs a
+control-plane version of `1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`,
+and `EXTENDED` currently default new clusters above that floor; `STABLE`
+currently does not, so `gke.tf` carries a `precondition` rejecting
+`gke_release_channel = "STABLE"` with `gke_min_master_version` left empty.
+Check <https://docs.cloud.google.com/kubernetes-engine/docs/release-notes>
+for each channel's current default before relying on this table being
+current.
 
 ## CI toolchain (`.github/workflows/terraform-tests.yml`)
 

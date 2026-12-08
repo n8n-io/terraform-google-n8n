@@ -70,8 +70,10 @@ run "defaults_create_managed_gke_resources" {
   # baseline (see the security baseline report): client-certificate auth
   # disabled, intranode visibility on, Dataplane V2 with the legacy
   # network-policy add-on left off, and Shielded-node Secure Boot/Integrity
-  # Monitoring on both the (removed) default node pool template and the
-  # actual managed node pool.
+  # Monitoring on the actual managed node pool (gke.tf omits
+  # initial_node_count and a cluster-level node_config entirely, rather than
+  # the deprecated remove_default_node_pool + initial_node_count, so there is
+  # no default-pool template to assert hardening on; n8n-io/terraform-google-n8n#55).
   assert {
     condition     = google_container_cluster.n8n[0].master_auth[0].client_certificate_config[0].issue_client_certificate == false
     error_message = "Client certificate authentication must stay disabled."
@@ -93,8 +95,8 @@ run "defaults_create_managed_gke_resources" {
   }
 
   assert {
-    condition     = google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
-    error_message = "The cluster's default node pool template must enable Secure Boot and Integrity Monitoring, matching the managed node pool."
+    condition     = length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "The cluster must not set a node_config block: initial_node_count and node_config are both omitted so GKE creates it without a default node pool, instead of the deprecated remove_default_node_pool + initial_node_count (n8n-io/terraform-google-n8n#55)."
   }
 
   assert {
