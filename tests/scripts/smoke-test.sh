@@ -286,6 +286,7 @@ fi
 # absent" signal; any other read error (RBAC, API timeout) is reported and
 # treated as unknown, the same convention as the n8n-worker check above.
 main_election_staged=false
+main_election_unknown=false
 main_topology_unknown=false
 if ! multi_main_ref=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].valueFrom.configMapKeyRef.key}' \
@@ -293,15 +294,14 @@ if ! multi_main_ref=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
   fail "Cannot read Deployment n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
   main_topology_unknown=true
 elif [[ -z "$multi_main_ref" ]]; then
-  if ! configmap_data=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
-      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>&1); then
-    if [[ "$configmap_data" != *"NotFound"* ]]; then
-      fail "Cannot read ConfigMap n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
-      info "$configmap_data"
-      main_topology_unknown=true
-    fi
-  elif [[ "$configmap_data" == "true" ]]; then
-    multi_main_ref="true"
+  if configmap_err=$(kubectl get configmap n8n-main -n "$NAMESPACE" 2>&1 >/dev/null); then
+    configmap_data=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
+      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+    [[ "$configmap_data" == "true" ]] && multi_main_ref="true"
+  elif [[ "$configmap_err" != *"NotFound"* ]]; then
+    fail "Cannot read ConfigMap n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
+    info "$configmap_err"
+    main_topology_unknown=true
   fi
 fi
 
@@ -317,8 +317,14 @@ else
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].value}' \
     2>/dev/null || true)
   if [[ -z "$staged_value" ]]; then
-    staged_value=$(kubectl get configmap n8n -n "$NAMESPACE" \
-      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+    if configmap_n8n_err=$(kubectl get configmap n8n -n "$NAMESPACE" 2>&1 >/dev/null); then
+      staged_value=$(kubectl get configmap n8n -n "$NAMESPACE" \
+        -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+    elif [[ "$configmap_n8n_err" != *"NotFound"* ]]; then
+      main_election_unknown=true
+      warn "Cannot read ConfigMap n8n in namespace $NAMESPACE: leader-election staging unverified"
+      info "$configmap_n8n_err"
+    fi
   fi
   if [[ "$staged_value" == "true" ]]; then
     main_election_staged=true
@@ -471,6 +477,8 @@ if [[ "$MAIN_TOPOLOGY" == "single-main" ]]; then
         else
           fail "Leader election is staged on the Deployment spec, but the running main pod has N8N_MULTI_MAIN_SETUP_ENABLED='${multi_main}'"
         fi
+      elif [[ "$main_election_unknown" == true && "$multi_main" == "true" ]]; then
+        warn "N8N_MULTI_MAIN_SETUP_ENABLED=true in the running main pod, but leader-election staging could not be verified (ConfigMap n8n unreadable): not asserted as a failure"
       elif [[ "$multi_main" == "true" ]]; then
         fail "N8N_MULTI_MAIN_SETUP_ENABLED=true in the running main pod, but election is not staged by the module; multi-main must be off at one replica"
       elif [[ "$multi_main" == "__unset__" ]]; then
