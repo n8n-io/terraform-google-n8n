@@ -1079,6 +1079,81 @@ run "worker_pools_reject_license_cert_name_with_cert_secret_ref" {
   expect_failures = [var.n8n_worker_pools]
 }
 
+# N8N_CONCURRENCY_PRODUCTION_LIMIT is reserved only while
+# n8n_execution_concurrency_limit is not -1 (locals.tf's
+# n8n_managed_env_names). At the default (-1) the module emits nothing in
+# env.worker, so all three env passthroughs still accept the name.
+run "extra_env_accepts_concurrency_limit_name_at_default" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+        ]
+      },
+    ]
+  }
+
+  assert {
+    condition     = !contains(local.n8n_managed_env_names, "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "N8N_CONCURRENCY_PRODUCTION_LIMIT must not be reserved while n8n_execution_concurrency_limit is -1."
+  }
+}
+
+run "extra_env_rejects_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
+run "worker_extra_env_rejects_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+run "worker_pools_reject_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+        ]
+      },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_pools]
+}
+
 # A genuinely non-managed var that happens to be timezone-related stays allowed:
 # the chart sets TZ (blocked) but not GENERIC_TIMEZONE, so callers can set it.
 run "extra_env_accepts_generic_timezone" {

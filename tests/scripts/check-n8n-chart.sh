@@ -37,11 +37,13 @@
 #     unauthorized stays the default), and a changed CA changes each role's
 #     checksum/config annotation (so a CA change rolls the pods).
 #   - The nine retired extraEnv/extraEnvFrom lists, the retired
-#     secretRefs.env.N8N_HOST/N8N_PORT/N8N_PROTOCOL keys, webhook.timeout,
-#     and the queueMode.workerConcurrency + executions.concurrency.
-#     productionLimit conflict all fail the render with the documented
-#     replacement named, so the module cannot accidentally ship a 1.x-shaped
-#     value that the chart would now silently ignore (decision 0020).
+#     secretRefs.env.N8N_HOST/N8N_PORT/N8N_PROTOCOL keys, and webhook.timeout
+#     all fail the render with the documented replacement named, so the
+#     module cannot accidentally ship a 1.x-shaped value that the chart
+#     would now silently ignore (decision 0020). A separate case proves the
+#     chart's own worker-concurrency validation: queueMode.workerConcurrency
+#     together with env.worker.N8N_CONCURRENCY_PRODUCTION_LIMIT fails the
+#     render naming the variable as the one n8n actually uses.
 #   - Image pull Secrets (n8n-io/n8n-hosting#180) render natively on every
 #     n8n pod via the top-level imagePullSecrets value, and the chart's own
 #     ServiceAccount keeps its Workload Identity annotation; the module
@@ -213,10 +215,10 @@ assert_envfrom_ref() {
 # (locals.tf's "n8n Helm chart value fragments"), not the full Helm values
 # blob helm_release.n8n builds (which also carries resource-derived Secret
 # coordinates that only resolve during a real apply). queueMode.
-# workerConcurrency is deliberately absent: chart 2.0 defaults it to empty,
-# and the module's 2.0 default follows upstream guidance to keep
-# executions.concurrency.productionLimit instead (see the retired-keys /
-# conflict section below).
+# workerConcurrency is deliberately absent: this module has no
+# n8n_worker_concurrency input (removed, see CHANGELOG), and relies solely on
+# N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker (see the worker-concurrency
+# conflict case below) to set a worker's concurrency.
 cat >"$WORKDIR/fixture-values.yaml" <<'EOF'
 multiMain:
   enabled: true
@@ -427,20 +429,26 @@ assert_render_fails_with "$WORKDIR/fixture-retired-timeout.yaml" \
   "webhook.timeout is no longer a chart value. Remove it; nothing replaces it" \
   "webhook.timeout"
 
-# queueMode.workerConcurrency and executions.concurrency.productionLimit both
-# set each worker's concurrency in queue mode; n8n uses productionLimit and
-# ignores the --concurrency flag, so the chart fails rather than silently
-# picking one.
+# queueMode.workerConcurrency and N8N_CONCURRENCY_PRODUCTION_LIMIT in
+# env.worker both set each worker's concurrency in queue mode; n8n uses the
+# variable and ignores the --concurrency flag, so the chart's own
+# worker-concurrency validation fails the render rather than silently
+# picking one (chart tests/worker-concurrency_test.yaml). This exercises the
+# real values shape this module sends (env.worker.N8N_CONCURRENCY_PRODUCTION_LIMIT,
+# n8n.tf): executions.concurrency.productionLimit is a different,
+# already-retired key the chart also rejects on its own
+# (validate-retired-settings_test.yaml upstream), not this validation, and
+# this module never sends it.
 cat >"$WORKDIR/fixture-concurrency-conflict.yaml" <<'EOF'
 queueMode:
   workerConcurrency: 5
-executions:
-  concurrency:
-    productionLimit: 10
+env:
+  worker:
+    N8N_CONCURRENCY_PRODUCTION_LIMIT: "10"
 EOF
 assert_render_fails_with "$WORKDIR/fixture-concurrency-conflict.yaml" \
-  "executions.concurrency.productionLimit is no longer a chart value. Set N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker in queue mode" \
-  "queueMode.workerConcurrency + executions.concurrency.productionLimit conflict"
+  "queueMode.workerConcurrency and N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker both set each worker's concurrency, and n8n uses the variable. Remove one of them." \
+  "queueMode.workerConcurrency + env.worker.N8N_CONCURRENCY_PRODUCTION_LIMIT conflict"
 
 # ── Single-main topology (task 3.1/3.3) ─────────────────────────────────────
 # A second render with the default fragments locals.tf computes for single-main

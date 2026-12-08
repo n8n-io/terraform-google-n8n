@@ -148,6 +148,20 @@ locals {
     # reject that existing usage at plan time on upgrade, for a collision that
     # cannot occur when the input is null. Same approach as terraform-aws-n8n.
     local.n8n_license_uses_cert ? ["N8N_LICENSE_CERT"] : [],
+    # N8N_CONCURRENCY_PRODUCTION_LIMIT is reserved ONLY while
+    # n8n_execution_concurrency_limit is not -1, the same conditional
+    # pattern as N8N_LICENSE_CERT above. At -1 the module emits nothing in
+    # env.worker (n8n.tf) and the name is free for a caller to use directly.
+    # Once set, the module's own env.worker merge places
+    # N8N_CONCURRENCY_PRODUCTION_LIMIT after n8n_worker_extra_env_map, so a
+    # caller entry of the same name would be silently shadowed on workers
+    # (and, through n8n_extra_env's env.shared, still shadowed there by the
+    # chart's per-component merge) rather than reaching the chart failure
+    # n8n.validateEnv would otherwise raise on a literal duplicate. This
+    # module has no n8n_worker_concurrency input and no per-pool concurrency
+    # field (both retired, see CHANGELOG), so execution_concurrency_limit is
+    # the only source of the clash terraform-aws-n8n#206 guards against.
+    var.n8n_execution_concurrency_limit != -1 ? ["N8N_CONCURRENCY_PRODUCTION_LIMIT"] : [],
   )
 
   # Env vars n8n has deprecated and logs a warning for on every start. The

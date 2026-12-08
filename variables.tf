@@ -909,7 +909,7 @@ variable "n8n_execution_timeout_max" {
 }
 
 variable "n8n_execution_concurrency_limit" {
-  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map, only while not -1: chart 2.0 removed executions.concurrency.productionLimit (the module's own 1.x-era value), so this is now a literal env var reaching workers alone, not main or webhook-processor pods. n8n takes a worker's concurrency from this value instead of n8n's own default of 10 whenever it is set. Defaults to -1, n8n's own default (10 concurrent executions per worker)."
+  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map, only while not -1: chart 2.0 removed executions.concurrency.productionLimit (the module's own 1.x-era value), so this is now a literal env var reaching workers alone, not main or webhook-processor pods. n8n takes a worker's concurrency from this value instead of n8n's own default of 10 whenever it is set. Defaults to -1, n8n's own default (10 concurrent executions per worker). N8N_CONCURRENCY_PRODUCTION_LIMIT is rejected from n8n_extra_env/n8n_worker_extra_env/a worker pool's extra_env whenever this is not -1, because the module's own env.worker merge would otherwise silently override a caller entry of that name."
   type        = number
   default     = -1
   nullable    = false
@@ -1442,7 +1442,7 @@ variable "postgres_password_wo_version" {
 }
 
 variable "db_postgresdb_pool_size" {
-  description = "Maximum number of TypeORM connection pool slots per n8n pod. Pool connections are acquired lazily on demand, up to this ceiling, not held open continuously from startup; a pod that never reaches this many concurrent queries never opens this many connections. db_ping_timeout_ms/db_postgresdb_connection_timeout_ms bound how long a request waits to acquire a slot from this pool once it is exhausted. Rule of thumb: pool_size >= n8n_execution_concurrency_limit / 4. With PgBouncer in transaction mode a lower value (5) is sufficient; without PgBouncer use a value matching concurrency (10-20). When postgres_connection_budget_check_enabled is true, check.postgres_pool_size_fits_known_max_connections (checks.tf) warns at plan time when this times the modeled main/worker/webhook-processor/worker-pool replica ceiling exceeds the known default max_connections for postgres_machine_type; see docs/sandbox.md."
+  description = "Maximum number of TypeORM connection pool slots per n8n pod. Pool connections are acquired lazily on demand, up to this ceiling, not held open continuously from startup; a pod that never reaches this many concurrent queries never opens this many connections. db_ping_timeout_ms/db_postgresdb_connection_timeout_ms bound how long a request waits to acquire a slot from this pool once it is exhausted. Rule of thumb: pool_size >= effective per-worker concurrency / 4 (10 when n8n_execution_concurrency_limit = -1, otherwise n8n_execution_concurrency_limit). With PgBouncer in transaction mode a lower value (5) is sufficient; without PgBouncer use a value matching concurrency (10-20). When postgres_connection_budget_check_enabled is true, check.postgres_pool_size_fits_known_max_connections (checks.tf) warns at plan time when this times the modeled main/worker/webhook-processor/worker-pool replica ceiling exceeds the known default max_connections for postgres_machine_type; see docs/sandbox.md."
   type        = number
   default     = 10
 

@@ -59,7 +59,12 @@ this project adheres to the stability contract in
   reaching workers alone, not main or webhook-processor pods. At `-1`,
   n8n's own default of 10 concurrent executions per worker applies, down
   from the `100` this module previously pinned. Set `100` to keep the old
-  ceiling. Ports terraform-aws-n8n#206.
+  ceiling. `N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in
+  `local.n8n_managed_env_names` whenever this is not `-1`:
+  `n8n_extra_env`/`n8n_worker_extra_env`/a worker pool's `extra_env` reject
+  that literal name then, since the module's own `env.worker` merge would
+  otherwise silently override a caller entry instead of letting it conflict
+  loudly. Ports terraform-aws-n8n#206.
 - **Breaking:** the task runner auth token (`taskRunners.authToken`) now
   reaches the chart through a dedicated, always-created
   `kubernetes_secret_v1.n8n_task_runner_token` (key
@@ -99,9 +104,9 @@ this project adheres to the stability contract in
   this module's rendered values hit none of the retired keys.
   **`terraform plan` also now fails when `n8n_image_tag` pins an n8n
   version below 3.0**, whenever the pinned `n8n_chart_version` is major 2
-  or higher (a precondition on `helm_release.n8n`; exempt below major 2,
-  e.g. `examples/worker-pools`' chart 1.x preview build, which still
-  expects n8n 2.x): chart 2.0 configures task runners the way n8n 3.x
+  or higher (a precondition on `helm_release.n8n`; chart major 1 is
+  rejected by `n8n_chart_version` validation, including the
+  `examples/worker-pools` preview build): chart 2.0 configures task runners the way n8n 3.x
   expects, and an n8n 2.x main stops at startup with a missing runner
   token. An unset `n8n_image_tag` is never checked, since the chart's own
   n8n 3.x `appVersion` then applies. Ports terraform-aws-n8n#206. See
