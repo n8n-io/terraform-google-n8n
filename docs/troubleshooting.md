@@ -278,13 +278,16 @@ inside the new channel's range. GKE may reject the channel change outright
 while the current version is unavailable on the target channel, depending on
 how far out of range it is.
 
-Live check (2026-12-08, `us-east4`, module-managed cluster on `1.36.4-gke.2377003`):
-switching `REGULAR` to `STABLE` while the cluster's version was already inside
-the target channel's range was accepted by the GKE API as an in-place change,
-left the control plane and node versions unchanged, and the next plan showed
-no changes. The case where the current version is NOT yet offered on the
-slower channel was not exercised; for that case treat the paragraph above as
-Google's documented behavior, not something this module's tests prove.
+Live check (2026-12-08, `us-east4`, module-managed cluster on
+`1.36.4-gke.2377003`): the `STABLE` channel's valid versions at that moment
+listed `1.36.4-gke.2046004` but not `1.36.4-gke.2377003` (and its default was
+`1.35.8`), so the cluster's exact version was not offered on `STABLE`.
+Switching `REGULAR` to `STABLE` was still accepted by the GKE API as an
+in-place change, left the control plane and node versions unchanged, and the
+next plan showed no changes. That is the same minor with a newer patch than
+the target channel offered. A cluster on a whole minor the slower channel does
+not offer at all was not exercised; for that case treat the paragraph above
+as Google's documented behavior, not something this module's tests prove.
 
 **Fix**
 
