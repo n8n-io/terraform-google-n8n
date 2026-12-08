@@ -60,8 +60,13 @@ values_file="$(mktemp)"
 trap 'rm -f "$values_file"' EXIT
 if [ -n "${N8N_CHART_DIR:-}" ]; then
   echo "NOTICE: N8N_CHART_DIR=${N8N_CHART_DIR} is set; reading that local chart checkout's values.yaml instead of pulling ${chart_repository}/n8n:${pinned_version} from the registry." >&2
-  if ! helm show values "${N8N_CHART_DIR}" >"$values_file" 2>/dev/null; then
+  local_version="$(helm show chart "${N8N_CHART_DIR}" 2>/dev/null | awk '/^version:/{gsub(/"/, "", $2); print $2; exit}')" || true
+  if [ -n "$local_version" ] && [ "$local_version" != "$pinned_version" ]; then
+    echo "check-helm-chart-coverage.sh: N8N_CHART_DIR's Chart.yaml version is ${local_version}, but variables.tf's n8n_chart_version default is ${pinned_version}; coverage below ran against the local checkout, not the pinned chart" >&2
+  fi
+  if ! helm show values "${N8N_CHART_DIR}" >"$values_file" 2>&1; then
     echo "check-helm-chart-coverage.sh: helm show values failed for local chart dir ${N8N_CHART_DIR}" >&2
+    cat "$values_file" >&2
     exit 1
   fi
 else
