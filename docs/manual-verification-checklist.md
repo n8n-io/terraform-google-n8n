@@ -74,14 +74,17 @@ edition that supports single-main.
    again.
 
 **Status: partial.** Steps 1 to 3 passed twice on a disposable deployment:
-once through `n8n_main_hpa_min_replicas = 1` (Recreate, no main PDB, HPA
-clamped to 1/1) and once through `n8n_main_hpa_enabled = false` with
+once through `n8n_main_hpa_min_replicas = 1` (Recreate, PDB `minAvailable: 0`,
+HPA clamped to 1/1) and once through `n8n_main_hpa_enabled = false` with
 `n8n_main_fixed_replicas = 1` (no main HPA rendered). The Recreate swap
 produced about 22 to 36 seconds of editor/API unavailability in each run;
 worker and webhook-processor pods were unaffected when only the main template
 changed. Step 4 (`rollout restart`) and node drains were not run. Step 5 was
-observed only as a side effect of the scheduling test in item 2. Re-run
-against chart `1.16.0` to confirm the PDB's absence specifically.
+observed only as a side effect of the scheduling test in item 2. These runs
+were against chart `1.10.1`, which renders a PDB at one replica instead of
+omitting it; chart 2.0's "no PDB" behavior (step 3's expected result above)
+is not yet live-verified. Re-run against the pinned chart 2.0 default to
+confirm the PDB's absence specifically.
 
 ## 2. Return to multi-main
 

@@ -276,8 +276,8 @@ longer takes over the n8n Kubernetes ServiceAccount to attach the secrets
 the chart's own name and ownership: the module-managed
 `<n8n_kube_svc_account>-pull` account is destroyed, and the chart creates
 `n8n_kube_svc_account` (annotated for Workload Identity, same as before).
-No pod spec or Workload Identity behavior changes; only which side owns the
-ServiceAccount object does.
+Image-pull and Workload Identity behavior remain unchanged, but pods now carry
+`imagePullSecrets` directly and the chart owns the ServiceAccount.
 
 ### Workers and webhook processors start through the image entrypoint
 
@@ -306,8 +306,10 @@ lost its database or Redis connection actually drops out of `Ready`
 (`/healthz/readiness` answers 503) instead of staying marked healthy
 forever; a worker whose health endpoint is not up within the startup
 budget (30 attempts, 10 seconds apart) is restarted. Expect a one-time
-worker rollout on this upgrade in addition to the one already called out
-in [Every pod rolls once](#every-pod-rolls-once).
+worker rollout on this upgrade as part of the same rollout described
+in [Every pod rolls once](#every-pod-rolls-once), not a second one: both
+changes land in the same Helm upgrade, so Kubernetes applies one combined
+worker pod-template update.
 
 ### License no longer requires its own Secret alongside an existing core Secret
 
