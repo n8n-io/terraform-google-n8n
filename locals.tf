@@ -162,6 +162,20 @@ locals {
     # field (both retired, see CHANGELOG), so execution_concurrency_limit is
     # the only source of the clash terraform-aws-n8n#206 guards against.
     var.n8n_execution_concurrency_limit != -1 ? ["N8N_CONCURRENCY_PRODUCTION_LIMIT"] : [],
+    # CREDENTIALS_OVERWRITE_DATA/CREDENTIALS_OVERWRITE_DATA_FILE are reserved
+    # only while n8n_credentials_overwrite_secret_ref is set (the module then
+    # renders CREDENTIALS_OVERWRITE_DATA_FILE in env.shared,
+    # local.n8n_credentials_overwrite_env below), the same conditional
+    # pattern as N8N_LICENSE_CERT/N8N_CONCURRENCY_PRODUCTION_LIMIT above.
+    # Previously reserved only against n8n_extra_env, via a dedicated
+    # validation on n8n_credentials_overwrite_secret_ref itself
+    # (variables.tf); that left n8n_worker_extra_env and a worker pool's
+    # extra_env free to set CREDENTIALS_OVERWRITE_DATA_FILE in env.worker,
+    # which the chart loads after env.shared and so silently overrides the
+    # module's own value on every worker pod. Reserving it here instead
+    # covers all three env passthroughs with one list, matching the
+    # N8N_LICENSE_CERT precedent.
+    local.n8n_credentials_overwrite_enabled ? ["CREDENTIALS_OVERWRITE_DATA", "CREDENTIALS_OVERWRITE_DATA_FILE"] : [],
   )
 
   # Env vars n8n has deprecated and logs a warning for on every start. The

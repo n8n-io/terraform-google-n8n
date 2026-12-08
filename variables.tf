@@ -214,13 +214,6 @@ variable "n8n_credentials_overwrite_secret_ref" {
     ])
     error_message = "n8n_credentials_overwrite_secret_ref reserves /etc/n8n/credentials-overwrite/overwrites.json for its own mount while set; move the conflicting n8n_extra_volume_mounts entry to a non-overlapping path."
   }
-
-  validation {
-    condition = var.n8n_credentials_overwrite_secret_ref == null || !anytrue([
-      for e in var.n8n_extra_env : contains(["CREDENTIALS_OVERWRITE_DATA", "CREDENTIALS_OVERWRITE_DATA_FILE"], e.name)
-    ])
-    error_message = "n8n_credentials_overwrite_secret_ref reserves CREDENTIALS_OVERWRITE_DATA and CREDENTIALS_OVERWRITE_DATA_FILE while set (the module sets CREDENTIALS_OVERWRITE_DATA_FILE itself from this reference); remove the conflicting n8n_extra_env entry."
-  }
 }
 
 variable "n8n_kube_namespace" {
@@ -256,9 +249,23 @@ variable "n8n_encryption_key" {
 }
 
 variable "existing_n8n_core_secret_name" {
-  description = "Name of an existing Kubernetes Secret (in n8n_kube_namespace) holding N8N_ENCRYPTION_KEY - the n8n Helm chart's secretRefs.existingSecret contract. Chart 2.0 reads only this one key from that Secret: N8N_HOST, N8N_PORT, and N8N_PROTOCOL are no longer read at all (N8N_PORT comes from service.port, and n8n builds its public URLs from editor.url/webhook.url instead), so an existing Secret that still carries those three keys works unchanged; they are simply ignored. When set, the module creates no core Secret and generates no encryption key. The license still works through any of n8n_license_key (the module wraps it in its own dedicated Secret), n8n_license_key_secret_ref, or n8n_license_cert_secret_ref, independent of this setting. Leave null (the default) for the module to generate the encryption key and create the core Secret itself."
+  description = "Name of an existing Kubernetes Secret (in n8n_kube_namespace) holding N8N_ENCRYPTION_KEY - the n8n Helm chart's secretRefs.existingSecret contract. Chart 2.0 reads only this one key from that Secret: N8N_HOST, N8N_PORT, and N8N_PROTOCOL are no longer read at all (N8N_PORT comes from service.port, and n8n builds its public URLs from editor.url/webhook.url instead), so an existing Secret that still carries those three keys works unchanged; they are simply ignored. When set, the module creates no core Secret and generates no encryption key. The license still works through any of n8n_license_key (the module wraps it in its own dedicated Secret), n8n_license_key_secret_ref, or n8n_license_cert_secret_ref, independent of this setting, except that it must not literally equal \"n8n-license-secret\" while n8n_license_key is set (see the validation below). Leave null (the default) for the module to generate the encryption key and create the core Secret itself."
   type        = string
   default     = null
+
+  validation {
+    # n8n_license_key's direct-key path always creates
+    # kubernetes_secret.n8n_license under the literal name
+    # "n8n-license-secret" (n8n.tf), independent of this variable. Kubernetes
+    # rejects creating a Secret whose name already exists, so a caller
+    # pointing this at a pre-existing Secret of that exact name while also
+    # setting n8n_license_key would fail at apply, not at plan. Lives here
+    # rather than on n8n_license_key, matching the acyclicity rationale
+    # documented on n8n_database_password_secret_ref: a condition that reads
+    # both variables belongs on exactly one of them.
+    condition     = var.existing_n8n_core_secret_name != "n8n-license-secret" || var.n8n_license_key == null
+    error_message = "existing_n8n_core_secret_name must not be \"n8n-license-secret\" while n8n_license_key is set: the module creates its own Secret under that exact name for the direct-key path (kubernetes_secret.n8n_license), and Kubernetes rejects creating a Secret that already exists. Rename the caller-managed Secret, or use n8n_license_key_secret_ref/n8n_license_cert_secret_ref instead of n8n_license_key."
+  }
 }
 
 # ── Ingress ownership ──────────────────────────────────────────────────────────

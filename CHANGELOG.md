@@ -136,8 +136,11 @@ this project adheres to the stability contract in
   Workload Identity either way. If a previous apply set
   `n8n_image_pull_secrets`, this upgrade destroys the module-managed
   `<n8n_kube_svc_account>-pull` account and the chart creates
-  `n8n_kube_svc_account` in its place; no pod spec or Workload Identity
-  behavior changes. See
+  `n8n_kube_svc_account` in its place: a ServiceAccount identity change, not
+  just an ownership change. Any external RBAC `RoleBinding`/`ClusterRoleBinding`,
+  Workload Identity binding, or other reference naming the old
+  `-pull`-suffixed account needs updating to the new name; pod spec and
+  Workload Identity behavior for n8n's own pods are otherwise unchanged. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#image-pull-secrets-attach-through-a-chart-native-value-now).
 - `existing_n8n_core_secret_name` no longer requires
   `n8n_license_key_secret_ref`. That requirement was a module-invented rule,

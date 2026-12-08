@@ -172,6 +172,10 @@ run "credentials_overwrite_rejects_parent_directory_mount_overlap" {
 run "credentials_overwrite_rejects_reserved_env_name_collision" {
   command = plan
 
+  # The reservation lives in local.n8n_managed_env_names (locals.tf), read
+  # by n8n_extra_env/n8n_worker_extra_env/a pool's extra_env alike, not a
+  # dedicated validation on this variable; the failure surfaces on
+  # whichever env-passthrough input actually carries the reserved name.
   variables {
     n8n_credentials_overwrite_secret_ref = {
       name = "my-credential-overwrites"
@@ -182,7 +186,49 @@ run "credentials_overwrite_rejects_reserved_env_name_collision" {
     ]
   }
 
-  expect_failures = [var.n8n_credentials_overwrite_secret_ref]
+  expect_failures = [var.n8n_extra_env]
+}
+
+# env.worker (n8n_worker_extra_env) is loaded after env.shared by the chart,
+# so a worker-only entry of the same name would silently win over the
+# module's own env.shared value on worker pods specifically; reserved the
+# same way as n8n_extra_env above.
+run "credentials_overwrite_rejects_reserved_env_name_in_worker_extra_env" {
+  command = plan
+
+  variables {
+    n8n_credentials_overwrite_secret_ref = {
+      name = "my-credential-overwrites"
+      key  = "overwrites.json"
+    }
+    n8n_worker_extra_env = [
+      { name = "CREDENTIALS_OVERWRITE_DATA_FILE", value = "/some/other/path.json" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+run "credentials_overwrite_rejects_reserved_env_name_in_worker_pool_extra_env" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_credentials_overwrite_secret_ref = {
+      name = "my-credential-overwrites"
+      key  = "overwrites.json"
+    }
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "CREDENTIALS_OVERWRITE_DATA_FILE", value = "/some/other/path.json" },
+        ]
+      },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_pools]
 }
 
 # ── Disabled escape hatch remains accepted ─────────────────────────────────

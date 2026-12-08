@@ -432,6 +432,37 @@ run "existing_core_secret_accepts_license_cert_secret_ref" {
   }
 }
 
+# A caller's existing_n8n_core_secret_name must not literally collide with
+# the hardcoded name kubernetes_secret.n8n_license uses on the direct-key
+# license path (n8n.tf): Kubernetes would reject creating a Secret whose
+# name already exists.
+run "existing_core_secret_rejects_license_secret_name_collision_with_direct_key" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "n8n-license-secret"
+    # n8n_license_key keeps the fixture default (a direct key), the only
+    # path that creates kubernetes_secret.n8n_license under that name.
+  }
+
+  expect_failures = [var.existing_n8n_core_secret_name]
+}
+
+run "existing_core_secret_accepts_license_secret_name_without_direct_key" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "n8n-license-secret"
+    n8n_license_key               = null
+    n8n_license_key_secret_ref    = { name = "n8n-license" }
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n_license) == 0
+    error_message = "A non-direct-key license path must not create kubernetes_secret.n8n_license at all, so no name collision with existing_n8n_core_secret_name can occur."
+  }
+}
+
 # ── Core Secret reference ─────────────────────────────────────────────────────
 
 run "existing_core_secret_creates_no_managed_secret_or_key" {

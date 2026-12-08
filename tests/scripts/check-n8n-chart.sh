@@ -429,6 +429,89 @@ assert_render_fails_with "$WORKDIR/fixture-retired-timeout.yaml" \
   "webhook.timeout is no longer a chart value. Remove it; nothing replaces it" \
   "webhook.timeout"
 
+cat >"$WORKDIR/fixture-retired-host-port.yaml" <<'EOF'
+secretRefs:
+  env:
+    N8N_PORT: "5678"
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-host-port.yaml" \
+  "secretRefs.env.N8N_PORT is no longer a chart value. Remove it from secretRefs.env" \
+  "secretRefs.env.N8N_PORT"
+
+cat >"$WORKDIR/fixture-retired-host-protocol.yaml" <<'EOF'
+secretRefs:
+  env:
+    N8N_PROTOCOL: https
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-host-protocol.yaml" \
+  "secretRefs.env.N8N_PROTOCOL is no longer a chart value. Remove it from secretRefs.env" \
+  "secretRefs.env.N8N_PROTOCOL"
+
+cat >"$WORKDIR/fixture-retired-extraenvfrom.yaml" <<'EOF'
+config:
+  extraEnvFrom: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-extraenvfrom.yaml" \
+  "config.extraEnvFrom is no longer a chart value. Move its entries to envFrom.shared" \
+  "config.extraEnvFrom"
+
+cat >"$WORKDIR/fixture-retired-executions-extraenv.yaml" <<'EOF'
+executions:
+  extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-executions-extraenv.yaml" \
+  "executions.extraEnv is no longer a chart value. Set its variables in env.main and env.worker" \
+  "executions.extraEnv"
+
+cat >"$WORKDIR/fixture-retired-worker-extraenv.yaml" <<'EOF'
+queueMode:
+  workerExtraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-worker-extraenv.yaml" \
+  "queueMode.workerExtraEnv is no longer a chart value. Set its variables in env.worker" \
+  "queueMode.workerExtraEnv"
+
+cat >"$WORKDIR/fixture-retired-redis-extraenv.yaml" <<'EOF'
+redis:
+  extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-redis-extraenv.yaml" \
+  "redis.extraEnv is no longer a chart value. Set its variables in env.shared" \
+  "redis.extraEnv"
+
+cat >"$WORKDIR/fixture-retired-s3-extraenv.yaml" <<'EOF'
+s3:
+  storage:
+    extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-s3-extraenv.yaml" \
+  "s3.storage.extraEnv is no longer a chart value. Set its variables in env.shared" \
+  "s3.storage.extraEnv"
+
+cat >"$WORKDIR/fixture-retired-taskrunners-extraenv.yaml" <<'EOF'
+taskRunners:
+  extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-taskrunners-extraenv.yaml" \
+  "taskRunners.extraEnv is no longer a chart value. Set its variables in env.taskRunner" \
+  "taskRunners.extraEnv"
+
+cat >"$WORKDIR/fixture-retired-webhook-extraenv.yaml" <<'EOF'
+webhook:
+  extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-webhook-extraenv.yaml" \
+  "webhook.extraEnv is no longer a chart value. Set its variables in env.main and env.webhookProcessor" \
+  "webhook.extraEnv"
+
+cat >"$WORKDIR/fixture-retired-webhookprocessor-extraenv.yaml" <<'EOF'
+webhookProcessor:
+  extraEnv: []
+EOF
+assert_render_fails_with "$WORKDIR/fixture-retired-webhookprocessor-extraenv.yaml" \
+  "webhookProcessor.extraEnv is no longer a chart value. Set its variables in env.webhookProcessor" \
+  "webhookProcessor.extraEnv"
+
 # queueMode.workerConcurrency and N8N_CONCURRENCY_PRODUCTION_LIMIT in
 # env.worker both set each worker's concurrency in queue mode; n8n uses the
 # variable and ignores the --concurrency flag, so the chart's own

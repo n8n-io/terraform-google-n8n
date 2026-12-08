@@ -278,8 +278,12 @@ longer takes over the n8n Kubernetes ServiceAccount to attach the secrets
 the chart's own name and ownership: the module-managed
 `<n8n_kube_svc_account>-pull` account is destroyed, and the chart creates
 `n8n_kube_svc_account` (annotated for Workload Identity, same as before).
-Image-pull and Workload Identity behavior remain unchanged, but pods now carry
-`imagePullSecrets` directly and the chart owns the ServiceAccount.
+This is a ServiceAccount identity change, not just an ownership change:
+update any external RBAC `RoleBinding`/`ClusterRoleBinding`, Workload
+Identity binding, or other reference that still names the old
+`-pull`-suffixed account. Image-pull and Workload Identity behavior for
+n8n's own pods remain unchanged, but pods now carry `imagePullSecrets`
+directly and the chart owns the ServiceAccount.
 
 ### Workers and webhook processors start through the image entrypoint
 
