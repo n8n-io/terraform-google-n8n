@@ -1369,37 +1369,28 @@ fi
 # license.enabled=true regardless of n8n_license_key, so it can never hit
 # either guard. These negative-fixture renders prove the guard exists and
 # trips on exactly the combinations the module avoids, rather than deploying
-# a real cluster to find out. Skipped under N8N_CHART_DIR: a local checkout
-# may be mid-edit and `helm template --version` only resolves a registry tag.
-if [ -z "${N8N_CHART_DIR:-}" ]; then
-  if helm template n8n "${CHART_REPOSITORY}/${CHART_NAME}" \
-    --version "${CHART_VERSION}" \
-    --namespace n8n-chart-check \
-    -f "$WORKDIR/fixture-values.yaml" \
-    --set multiMain.enabled=false \
-    --set replicaCount=2 \
-    >"$WORKDIR/rendered-negative-replicas.yaml" 2>"$WORKDIR/helm-stderr-negative-replicas.log"; then
-    fail "helm template (replicaCount=2, multiMain.enabled=false) succeeded; the chart's guard against ungated multi-main replicas is gone or was not reached"
-  elif grep -q 'replicaCount > 1 requires multiMain.enabled=true' "$WORKDIR/helm-stderr-negative-replicas.log"; then
-    pass "chart rejects replicaCount=2 with multiMain.enabled=false (n8n-hosting#229), which the module's own derivation never produces"
-  else
-    fail "helm template (replicaCount=2, multiMain.enabled=false) failed, but not with the expected guard message; see $WORKDIR/helm-stderr-negative-replicas.log"
-  fi
-
-  if helm template n8n "${CHART_REPOSITORY}/${CHART_NAME}" \
-    --version "${CHART_VERSION}" \
-    --namespace n8n-chart-check \
-    -f "$WORKDIR/fixture-values.yaml" \
-    --set license.enabled=false \
-    >"$WORKDIR/rendered-negative-license.yaml" 2>"$WORKDIR/helm-stderr-negative-license.log"; then
-    fail "helm template (multiMain.enabled=true, license.enabled=false) succeeded; the chart's multi-main licence guard is gone or was not reached"
-  elif grep -q 'multiMain.enabled=true requires license.enabled=true' "$WORKDIR/helm-stderr-negative-license.log"; then
-    pass "chart rejects multiMain.enabled=true with license.enabled=false (n8n-hosting#229); the module always sets license.enabled=true so this never happens"
-  else
-    fail "helm template (multiMain.enabled=true, license.enabled=false) failed, but not with the expected guard message; see $WORKDIR/helm-stderr-negative-license.log"
-  fi
+# a real cluster to find out. Routed through render_chart so N8N_CHART_DIR
+# exercises these against the same local checkout as every other check in
+# this script, instead of being skipped.
+if render_chart "$WORKDIR/rendered-negative-replicas.yaml" "$WORKDIR/helm-stderr-negative-replicas.log" n8n-chart-check \
+  -f "$WORKDIR/fixture-values.yaml" \
+  --set multiMain.enabled=false \
+  --set replicaCount=2; then
+  fail "helm template (replicaCount=2, multiMain.enabled=false) succeeded; the chart's guard against ungated multi-main replicas is gone or was not reached"
+elif grep -q 'replicaCount > 1 requires multiMain.enabled=true' "$WORKDIR/helm-stderr-negative-replicas.log"; then
+  pass "chart rejects replicaCount=2 with multiMain.enabled=false (n8n-hosting#229), which the module's own derivation never produces"
 else
-  echo "NOTICE: skipping the multi-main guard negative-fixture renders under N8N_CHART_DIR (they pin a registry --version)." >&2
+  fail "helm template (replicaCount=2, multiMain.enabled=false) failed, but not with the expected guard message; see $WORKDIR/helm-stderr-negative-replicas.log"
+fi
+
+if render_chart "$WORKDIR/rendered-negative-license.yaml" "$WORKDIR/helm-stderr-negative-license.log" n8n-chart-check \
+  -f "$WORKDIR/fixture-values.yaml" \
+  --set license.enabled=false; then
+  fail "helm template (multiMain.enabled=true, license.enabled=false) succeeded; the chart's multi-main licence guard is gone or was not reached"
+elif grep -q 'multiMain.enabled=true requires license.enabled=true' "$WORKDIR/helm-stderr-negative-license.log"; then
+  pass "chart rejects multiMain.enabled=true with license.enabled=false (n8n-hosting#229); the module always sets license.enabled=true so this never happens"
+else
+  fail "helm template (multiMain.enabled=true, license.enabled=false) failed, but not with the expected guard message; see $WORKDIR/helm-stderr-negative-license.log"
 fi
 
 # ── Extra-CA pod roll annotation (n8n_extra_ca_pem) ─────────────────────────
