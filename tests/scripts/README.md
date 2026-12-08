@@ -84,6 +84,57 @@ assumes; it is not a live Helm upgrade or a proof of runtime behavior, and it
 does not exercise the module's own Terraform expressions (covered by the
 mocked plan-time `terraform test` suite at the module root).
 
+## Module values render check (`check-helm-render.sh`)
+
+`check-helm-render.sh` renders the Helm values the module actually sends to
+`helm_release.n8n` (`local.n8n_helm_values`, `n8n.tf`) against the chart
+version that release pins, with `helm template`. It matters because chart
+2.0's values schema is strict: a retired, misspelt or misplaced key fails the
+apply, and an ordinary mocked plan leaves the values unknown (see
+`AGENTS.md`'s "Known mock provider limitations"). Each target below has its
+own `tests/helm-render.tftest.hcl` that pins everything the values map reads
+that would otherwise be unknown, which makes the planned `values` known:
+Cloud SQL's private IP, Memorystore's host/port/auth string, the Workload
+Identity service account's email, the GCS HMAC access ID, and every
+module-managed Secret's metadata, all via `override_resource`
+(`override_during = plan`). The script runs `terraform test -verbose -json`
+against every run in the file, and fails a run whose values are still
+unknown:
+
+```bash
+tests/scripts/check-helm-render.sh
+```
+
+Targets:
+
+- **The module root** is where coverage lives: one run per group of inputs
+  that adds, removes or reshapes keys (single main, caller-managed Secrets
+  and database, the offline license certificate, Memorystore TLS and AUTH,
+  external Redis, the execution concurrency limit and pruning toggle, task
+  runner options, custom image and pod options, and observability/Secret
+  Manager integrations). **When you add a branch to the values map, add its
+  inputs to the run whose theme fits, or a new run.**
+- **`examples/small` and `examples/medium`** check that a real caller's
+  wiring renders, addressing the overrides through `module.n8n` (a parent's
+  `run` blocks can target a child module's internal resources for
+  `override_resource`, even though they cannot assert on them directly). The
+  other examples are not targets on purpose: they add no value shapes the
+  root runs don't already render.
+
+Worker pools (`n8n_worker_pools`) are not covered: no chart build both
+clears `locals.n8n_chart_renders_worker_pools`'s prerelease-identifier check
+and carries chart 2.0's `env.shared`/`env.worker` model (see
+`examples/worker-pools/README.md`).
+
+It proves the values render; it says nothing about whether a cluster accepts
+the objects. It also can't catch a typo the chart's schema doesn't check: env
+var names under `env.*` (only their format is checked), or the contents of
+`extraVolumes`, `dnsConfig`, `podAnnotations` and the KEDA trigger `metadata`.
+The plan-time asserts on the module's locals cover those.
+
+Set `N8N_CHART_DIR` to render every target against a local chart checkout
+instead of pulling the pinned version, the same as `check-n8n-chart.sh` above.
+
 ## Two-pass checkov security baseline (`check-checkov.sh`)
 
 `check-checkov.sh` runs the module's pinned checkov baseline (see

@@ -323,6 +323,32 @@ jobs:
       - name: all example and submodule tests passed
         run: test "${{ needs.test.result }}" = "success"
 
+  helm-render:
+    name: Helm values render against the pinned chart
+    runs-on: ubuntu-latest
+    env:
+      # Same pin as chart-render below: keeps local and CI `helm template`
+      # output identical.
+      HELM_VERSION: "v4.3.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: azure/setup-helm@v5.0.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      # Runs tests/helm-render.tftest.hcl at the root and in examples/small
+      # and examples/medium, lifts each run's planned helm_release.n8n values
+      # out of `terraform test -json` and runs `helm template` on them. See
+      # the script's header for what it proves.
+      - name: render the module's Helm values
+        run: tests/scripts/check-helm-render.sh
+
   chart-render:
     name: n8n chart rendering check
     runs-on: ubuntu-latest
