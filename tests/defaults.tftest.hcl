@@ -1978,11 +1978,16 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
     error_message = "n8n_worker_pools name should propagate correctly."
   }
 
-  # Verified against the real published preview chart
-  # (1.11.0-preview.workerpools.1): queueMode.workerGroups[*].extraEnv
-  # renders as a raw Kubernetes env list (templates/_worker.tpl), not a
-  # chart-2.0-style env map; a pool's own extra_env must pass through
-  # unconverted, in that exact shape, or the chart silently drops it.
+  # n8n_chart_version here is a synthetic placeholder, not a real chart: no
+  # chart build at any version renders queueMode.workerGroups on the chart
+  # 2.0 env model yet (examples/worker-pools cannot currently be deployed,
+  # see its README), so "2.0.0-preview.workerpools.1" exists only to
+  # satisfy this module's own major-2 floor and prerelease-trust
+  # precondition at plan time. The shape being asserted below -- a pool's
+  # extra_env reaching queueMode.workerGroups[*].extraEnv as a raw
+  # Kubernetes env list, not a chart-2.0 env map -- is what the module
+  # still targets, verified against the real, pre-2.0 preview chart that
+  # does exist, 1.11.0-preview.workerpools.1 (templates/_worker.tpl).
   assert {
     condition     = jsonencode(local.n8n_worker_groups[0].extraEnv) == jsonencode([{ name = "N8N_POOL_TUNING", value = "1" }])
     error_message = "A pool's extra_env must reach queueMode.workerGroups[*].extraEnv as a raw {name, value} list, matching the chart's real template, not a converted env map."

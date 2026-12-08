@@ -478,7 +478,7 @@ run "graceful_shutdown_timeout_null_default_check_skips_a_custom_chart_repositor
   }
 }
 
-run "graceful_shutdown_timeout_null_default_warns_on_an_older_upstream_chart_pin" {
+run "graceful_shutdown_timeout_null_default_warns_at_the_default_chart_pin" {
   command = plan
 
   # Every published upstream chart through 2.0.0 (n8n-io/n8n-hosting#250)
