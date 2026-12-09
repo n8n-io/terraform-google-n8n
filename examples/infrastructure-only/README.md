@@ -93,12 +93,12 @@ openssl rand -hex 16 | tr -d '\n' | kubectl -n "$NS" create secret generic n8n-t
 terraform output -raw n8n_database_password | kubectl -n "$NS" create secret generic \
   n8n-enterprise-db-secret --from-file=password=/dev/stdin
 
-# Only when redis_auth_enabled = true (this example's default is false, where
-# the output is null and `terraform output` errors):
+# Redis AUTH and in-transit encryption are off in this example (it sets neither
+# redis_auth_enabled nor redis_transit_encryption_enabled). If you enable them
+# in main.tf, also create these two Secrets, since the outputs are null
+# otherwise and `terraform output` errors:
 #   terraform output -raw redis_auth_string | kubectl -n "$NS" create secret generic \
 #     n8n-redis-auth-secret --from-file=password=/dev/stdin
-#
-# Only when redis_transit_encryption_enabled = true:
 #   terraform output -raw redis_server_ca_pem > /tmp/redis-ca.crt
 #   kubectl -n "$NS" create secret generic n8n-redis-tls-secret \
 #     --from-file=ca.crt=/tmp/redis-ca.crt --from-literal=tls=enable
@@ -154,7 +154,10 @@ you create it yourself with the Workload Identity annotation; see
 
 Build it from the module's outputs so the hosts, routes and Services cannot
 drift from what the module computes. Webhook paths come first (they must reach
-the webhook processors; main pods serve none of them):
+the webhook processors; main pods serve none of them). The prefixes assume
+n8n's default endpoint names: if you override an endpoint through
+`n8n_extra_env`, route the matching paths too, including the `-slack` and
+`-telegram` callbacks of the waiting endpoint:
 
 ```bash
 jq -n \

@@ -81,8 +81,9 @@ unaffected.
      return `null` (or the documented fallback string) when the resource has
      no instance, via `try`/`one`.
    - A `ManagedCertificate` only provisions once DNS resolves to the static
-     IP. Because the module keeps the A record, that ordering still works once
-     the operator applies the CR.
+     IP. With `cloud_dns_zone_name` set the module keeps the A record, so that
+     ordering works once the operator applies the CR; with external DNS the
+     operator creates the A record first.
 
 3. **Values in one local, released and exported unchanged.**
    `local.n8n_helm_values = yamlencode(merge({...}))` moves verbatim out of
@@ -133,6 +134,9 @@ unaffected.
    (the `n8n-task-runner-token` Secret, unconditional today, moves to the
    operator),
    and `n8n_encryption_key` output is `null` in the mode, as on AWS and Azure.
+   The operator generates `N8N_ENCRYPTION_KEY`, stores it in the Secret the
+   chart references (`n8n-enterprise-secrets`, or the one named by
+   `existing_n8n_core_secret_name`), and keeps it stable across upgrades.
    `n8n_extra_ca_pem` stays legal (public certificate, hashed into a pod
    annotation); the operator creates `n8n-ca-bundle-secret`.
 

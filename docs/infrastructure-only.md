@@ -29,7 +29,8 @@ Everything that does not depend on a Kubernetes object:
   ownership switch says the module owns it;
 - the global static IP, the Cloud DNS A-record(s) when `cloud_dns_zone_name` is
   set, the pre-shared SSL certificate for `tls_mode = custom` / `self_signed`,
-  and the Cloud Armor policy for `ingress_source_cidrs`.
+  and the Cloud Armor policy the module creates for `ingress_source_cidrs` (an
+  `existing_cloud_armor_policy_name` stays yours).
 
 These stay governed by `create_ingress` and the DNS and TLS inputs.
 `create_kubernetes_resources` does **not** override `create_ingress`: none of
@@ -125,8 +126,8 @@ input.
 | Secret | Keys | Source | Needed when |
 |---|---|---|---|
 | `n8n-enterprise-secrets` | `N8N_ENCRYPTION_KEY` | you generate it (`openssl rand -hex 32`); **back it up** | always, unless `existing_n8n_core_secret_name` is set |
-| `n8n-license-secret` (or the ref's name) | `license-key` (or the ref's key) | your license activation key | `n8n_license_key_secret_ref` is set, or neither license reference is |
-| the `n8n_license_cert_secret_ref` name | the ref's key (default `cert`), read as `N8N_LICENSE_CERT` | your base64-encoded offline license certificate | `n8n_license_cert_secret_ref` is set |
+| the `n8n_license_key_secret_ref` name (the example uses `n8n-license-secret`) | the ref's key (default `license-key`) | your license activation key | `n8n_license_key_secret_ref` is set (one of the two license references is required: a literal `n8n_license_key` is rejected in this mode) |
+| the `n8n_license_cert_secret_ref` name | the ref's key (default `cert`), read as `N8N_LICENSE_CERT` | your base64-encoded offline license certificate | `n8n_license_cert_secret_ref` is set instead of the activation-key reference |
 | `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | you generate it | always |
 | `n8n-enterprise-db-secret` | `password` | `n8n_database_password` output | managed Cloud SQL. External database: the Secret named by `n8n_database_password_secret_ref`, which you create |
 | `n8n-redis-auth-secret` | `password` | `redis_auth_string` output | managed Memorystore with `redis_auth_enabled` |
@@ -135,6 +136,11 @@ input.
 | `n8n-redis-username-secret` | `username` | your external Redis username | external Redis with `redis_username` |
 | `n8n-s3-secret` | `accessSecret` | `gcs_hmac_secret` output | module-created HMAC key. Bring-your-own HMAC: the Secret named by `gcs_hmac_secret_name`, which you create |
 | `n8n-ca-bundle-secret` | `ca.crt` | `n8n_ca_bundle_pem` output | `n8n_extra_ca_pem` is set |
+
+An offline license certificate is a local activation, not a renewal. In a fully
+offline deployment, disable n8n's automatic license renewal, block egress to
+n8n's license server, and request a replacement certificate before the current
+one expires, then update the Secret.
 
 The module rejects, in this mode, a literal `n8n_license_key` and
 `n8n_encryption_key`. On the default path they populate module-created
@@ -175,7 +181,14 @@ outputs (the example README shows a `jq` one-liner) rather than copying path
 lists: they change with the module. See [`ingress-options.md`](./ingress-options.md).
 
 A `ManagedCertificate` only provisions once DNS resolves to `static_ip`, which
-the module's A-record provides when `cloud_dns_zone_name` is set.
+the module's A-record provides when `cloud_dns_zone_name` is set. With DNS
+managed elsewhere, create the A-record for every ingress host yourself, before
+you apply the ManagedCertificate.
+
+With `tls_mode = secret` the module neither creates nor attaches a
+certificate: create the Secret named by `tls_secret_name` (type
+`kubernetes.io/tls`) in `n8n_kube_namespace` and reference it from the `tls`
+section of your Ingress, or HTTPS has no certificate.
 
 ## Optional objects
 
