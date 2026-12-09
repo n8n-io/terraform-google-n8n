@@ -48,7 +48,10 @@ starts with those characters. Test webhooks (`/webhook-test`, `/form-test`,
 `/mcp-test`) must reach the main pods, so match each prefix family as `exact`
 plus a `prefix` that ends in `/`. The Slack and Telegram human-in-the-loop
 callbacks (`/webhook-waiting-slack`, `/webhook-waiting-telegram`) are fixed
-paths, so match them with `exact` only:
+paths, so match them with `exact` only. These paths assume n8n's default
+endpoint names. If you override `N8N_ENDPOINT_WEBHOOK_WAIT` or a related
+endpoint variable, match the resulting paths instead; the callbacks are the
+waiting endpoint followed by `-slack` or `-telegram`:
 
 ```yaml
 http:

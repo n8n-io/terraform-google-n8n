@@ -436,7 +436,11 @@ Update the ingress rules so every prefix in `n8n_webhook_route_prefixes`
 targets `n8n_webhook_service_name`, declared before any catch-all rule, and
 every other path targets `n8n_main_service_name`, both on
 `n8n_service_port`. Iterate the output rather than hardcoding the prefixes,
-so new entries reach your ingress on the next apply.
+so new entries reach your ingress on the next apply. The output assumes
+n8n's default endpoint names. If you override `N8N_ENDPOINT_WEBHOOK_WAIT`
+or a related endpoint variable through `n8n_extra_env`, add the matching
+paths yourself, including the Slack and Telegram callbacks (the waiting
+endpoint followed by `-slack` or `-telegram`).
 
 ## Customer-managed resource teardown: destroy touches something you own
 
