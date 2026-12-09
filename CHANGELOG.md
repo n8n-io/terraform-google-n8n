@@ -15,7 +15,11 @@ this project adheres to the stability contract in
   rollback restores the previous Kubernetes objects but never the database,
   so once a newer n8n has migrated it (as n8n 3.0's first start does), the
   old release can start against a schema it cannot run on. Ports
-  terraform-aws-n8n#224.
+  terraform-aws-n8n#224. The upgrade guide now has step-by-step rollback
+  instructions (stop all n8n pods, restore the database, apply the previous
+  module version, resume the workers); a live test verified the core
+  sequence. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#rolling-back-to-n8n-2x).
 - `n8n_pruning_enabled` (bool, default `true`): maps to the chart's
   `executions.pruning.enabled` (`EXECUTIONS_DATA_PRUNE`). Chart 2.0 computes
   `EXECUTIONS_DATA_PRUNE` from this value and fails the render on a
@@ -118,8 +122,8 @@ this project adheres to the stability contract in
   too. Same approach as terraform-aws-n8n and terraform-azurerm-n8n. Every n8n pod rolls once on this
   upgrade because its environment moves into the chart's new
   per-component ConfigMaps. Also verified against every other chart-2.0
-  change merged alongside #250: native `imagePullSecrets` (#180, see the
-  next entry), workers/webhook processors starting through the image
+  change merged alongside #250: native `imagePullSecrets` (#180, which this
+  module deliberately does not use, see the next entry), workers/webhook processors starting through the image
   entrypoint (#241), worker probes moving to the queue health endpoint
   (#233), and the chart failing the render on a retired values key (#247);
   this module's rendered values hit none of the retired keys.
@@ -148,23 +152,21 @@ this project adheres to the stability contract in
   keeps the chart's `minAvailable: 1` floor unchanged. No module action is
   needed in either topology. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#main-poddisruptionbudget-follows-the-chart).
-- **Breaking:** `n8n_image_pull_secrets` now maps directly to the chart's
-  native `imagePullSecrets` value (chart 2.0,
-  [n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)) instead
-  of moving ownership of the n8n Kubernetes ServiceAccount from the chart to
-  the module. That takeover was the only way in under chart 1.x (which
-  rendered `imagePullSecrets` nowhere); chart 2.0 makes it unnecessary. The
-  module no longer creates `kubernetes_service_account_v1.n8n`; the chart's
-  own ServiceAccount (`var.n8n_kube_svc_account`) stays annotated for
-  Workload Identity either way. If a previous apply set
-  `n8n_image_pull_secrets`, this upgrade destroys the module-managed
-  `<n8n_kube_svc_account>-pull` account and the chart creates
-  `n8n_kube_svc_account` in its place: a ServiceAccount identity change, not
-  just an ownership change. Any external RBAC `RoleBinding`/`ClusterRoleBinding`,
-  Workload Identity binding, or other reference naming the old
-  `-pull`-suffixed account needs updating to the new name; pod spec and
-  Workload Identity behavior for n8n's own pods are otherwise unchanged. See
-  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#image-pull-secrets-attach-through-a-chart-native-value-now).
+- `n8n_image_pull_secrets` keeps the module-managed ServiceAccount
+  takeover on chart 2.0: the module still creates
+  `<n8n_kube_svc_account>-pull` with the pull secrets attached, and the
+  Workload Identity binding still targets it. Chart 2.0 can render
+  `imagePullSecrets` itself
+  ([n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)), but
+  switching to it changes the pods' ServiceAccount, and with it their
+  Workload Identity principal. A live upgrade test measured up to about 3
+  minutes 43 seconds in which running pods got no Google credentials,
+  because Terraform deletes the old account and replaces the binding before
+  Helm replaces the pods. Keeping the takeover means upgrading a deployment
+  that already sets `n8n_image_pull_secrets`, and keeps it set, changes
+  neither the ServiceAccount nor its binding. Same design as
+  terraform-aws-n8n. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#image-pull-secrets-keep-the-module-managed-serviceaccount).
 - `existing_n8n_core_secret_name` no longer requires
   `n8n_license_key_secret_ref`. That requirement was a module-invented rule,
   not a chart one: the chart's only license/Secret-name rule is that
@@ -192,9 +194,6 @@ this project adheres to the stability contract in
   `n8n_execution_concurrency_limit` to the concurrency you actually want.
   See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-is-removed).
-- **Breaking:** `kubernetes_service_account_v1.n8n` (the module-managed
-  ServiceAccount takeover for `n8n_image_pull_secrets`) is removed; see the
-  matching "Changed" entry for `n8n_image_pull_secrets` above.
 
 ### Fixed
 

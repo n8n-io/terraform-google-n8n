@@ -44,10 +44,10 @@
 #     chart's own worker-concurrency validation: queueMode.workerConcurrency
 #     together with env.worker.N8N_CONCURRENCY_PRODUCTION_LIMIT fails the
 #     render naming the variable as the one n8n actually uses.
-#   - Image pull Secrets (n8n-io/n8n-hosting#180) render natively on every
-#     n8n pod via the top-level imagePullSecrets value, and the chart's own
-#     ServiceAccount keeps its Workload Identity annotation; the module
-#     takes over no ServiceAccount from the chart.
+#   - With image pull Secrets set, the module's ServiceAccount takeover
+#     (serviceAccount.create=false, name <ksa>-pull) still works on chart
+#     2.0: every n8n pod runs as that account and the chart renders no
+#     ServiceAccount of its own.
 #   - podLabels (google_partner_attribution_label) lands in every role's pod
 #     template labels, and the offline license certificate
 #     (n8n_license_cert_secret_ref) renders as an env.shared secretKeyRef
@@ -1427,20 +1427,23 @@ else
   fi
 fi
 
-# ── Image pull Secrets render natively, ServiceAccount stays chart-owned
-# (n8n-hosting#180, chart >= 2.0.0) ─────────────────────────────────────────
-# Chart 2.0 renders imagePullSecrets straight onto every n8n pod and the
-# Helm test pod; the module passes var.n8n_image_pull_secrets through as that
-# top-level value and no longer takes over the chart's own ServiceAccount
-# (no kubernetes_service_account_v1.n8n resource; see n8n.tf/AGENTS.md). This
-# proves the chart still creates and Workload-Identity-annotates its own
-# ServiceAccount under the module's default name while pull secrets are set.
+# ── Image pull Secrets: module-owned ServiceAccount takeover ────────────────
+# With n8n_image_pull_secrets set, the module creates its own ServiceAccount
+# (<n8n_kube_svc_account>-pull, carrying the pull secrets and the Workload
+# Identity annotation; kubernetes_service_account_v1.n8n) and passes
+# serviceAccount.create=false with that name. Chart 2.0 could render
+# imagePullSecrets itself (n8n-hosting#180), but the module keeps the takeover
+# so an upgrade does not change the pods' ServiceAccount and Workload Identity
+# principal (see local.n8n_manages_service_account). This proves only that
+# chart 2.0 honors the takeover values: every n8n pod runs as the supplied
+# account and the chart renders no ServiceAccount of its own. The fixture
+# supplies those values itself; that the module sends them (and no
+# top-level imagePullSecrets) is covered by the plan-time tests in
+# tests/application_portability.tftest.hcl.
 cat >"$WORKDIR/fixture-image-pull-secrets.yaml" <<'EOF'
-imagePullSecrets:
-  - name: ar-pull-creds
 serviceAccount:
-  create: true
-  name: n8n
+  create: false
+  name: n8n-pull
   annotations:
     iam.gke.io/gcp-service-account: n8n-wi@test-project.iam.gserviceaccount.com
 EOF
@@ -1449,16 +1452,16 @@ if ! render_chart "$WORKDIR/rendered-image-pull-secrets.yaml" "$WORKDIR/helm-std
   fail "helm template (image-pull-secrets fixture) failed: $(cat "$WORKDIR/helm-stderr-image-pull-secrets.log")"
 else
   for role in n8n-main n8n-worker n8n-webhook-processor; do
-    if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" Deployment "$role" | grep -F -- "- name: ar-pull-creds" >/dev/null; then
-      pass "image pull secrets: Deployment/${role} carries imagePullSecrets"
+    if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" Deployment "$role" | grep -x -- "      serviceAccountName: n8n-pull" >/dev/null; then
+      pass "image pull secrets: Deployment/${role} runs as the module-managed ServiceAccount n8n-pull"
     else
-      fail "image pull secrets: Deployment/${role} has no imagePullSecrets entry with n8n_image_pull_secrets set"
+      fail "image pull secrets: Deployment/${role} does not run as serviceAccountName n8n-pull with serviceAccount.create=false"
     fi
   done
-  if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" ServiceAccount "n8n" | grep -F "iam.gke.io/gcp-service-account: n8n-wi@test-project.iam.gserviceaccount.com" >/dev/null; then
-    pass "image pull secrets: the chart's own ServiceAccount/n8n keeps its Workload Identity annotation"
+  if grep -x "kind: ServiceAccount" "$WORKDIR/rendered-image-pull-secrets.yaml" >/dev/null; then
+    fail "image pull secrets: the chart rendered a ServiceAccount although serviceAccount.create=false; it would compete with the module-managed account"
   else
-    fail "image pull secrets: ServiceAccount/n8n is missing its Workload Identity annotation; the module must not take over ServiceAccount ownership (chart 2.0 owns it via serviceAccount.create=true)"
+    pass "image pull secrets: the chart renders no ServiceAccount of its own with serviceAccount.create=false"
   fi
 fi
 

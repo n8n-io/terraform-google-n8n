@@ -31,7 +31,8 @@ release. This module's chart 2.0 support is verified directly against that
 tag (`N8N_CHART_DIR` pointed at a `v2.0.0` checkout) and folds in every
 chart-2.0-line change, not only the env-maps change below:
 [#180](https://github.com/n8n-io/n8n-hosting/pull/180) (native
-`imagePullSecrets`),
+`imagePullSecrets`, which this module deliberately does not use; see
+[Image pull Secrets keep the module-managed ServiceAccount](#image-pull-secrets-keep-the-module-managed-serviceaccount)),
 [#241](https://github.com/n8n-io/n8n-hosting/pull/241) (workers and webhook
 processors start through the image entrypoint),
 [#233](https://github.com/n8n-io/n8n-hosting/pull/233) (worker probes move
@@ -117,6 +118,84 @@ it is, for you to inspect and fix forward or roll back by hand (restoring
 the database first). Set `n8n_helm_atomic = true` only for a deployment
 where restoring the previous release is always safe, for example a change
 that touches no database migration.
+
+#### Rolling back to n8n 2.x
+
+n8n 2.x cannot run against a database that n8n 3.x has migrated, so a
+rollback restores the database first and the module version second. Only
+main pods run database migrations: if a main starts while or after the
+restore runs, it can migrate the restored database again. Workers and webhook
+processors do not migrate, but while they run they can take jobs and cause
+side effects (sent emails, API calls) that a database restore cannot undo.
+So stop every n8n pod before you restore.
+
+A live test verified the core of this sequence on GKE, from this module's
+chart 2.0 release back to its chart 1.16.0 release: stop the mains, restore
+the backup, apply the previous module version. In that test the workers and
+webhook processors kept running. Stopping them too, as below, is the safer
+order, but it was not part of the verified run.
+
+1. **Stop all n8n pods.** Executions in flight are interrupted, and webhooks
+   fail until the rollback finishes, so plan a maintenance window. Pause the
+   worker autoscaler first, otherwise KEDA scales the workers back up. Do the
+   same for each worker pool's ScaledObject if you use `n8n_worker_pools`.
+   The main and webhook-processor HorizontalPodAutoscalers do not scale a
+   Deployment up from 0.
+
+   ```bash
+   NS=<n8n_kube_namespace>
+   kubectl -n "$NS" annotate scaledobject n8n-worker \
+     autoscaling.keda.sh/paused-replicas=0 --overwrite
+   kubectl -n "$NS" scale deployment/n8n-main deployment/n8n-webhook-processor \
+     deployment/n8n-worker --replicas=0
+   kubectl -n "$NS" wait --for=delete pod \
+     -l app.kubernetes.io/name=n8n,app.kubernetes.io/instance=n8n --timeout=10m
+   ```
+
+2. **Restore the backup you took before the upgrade.** A Cloud SQL restore
+   replaces the **whole target instance**: every database on it returns to
+   the time of the backup, and every change made since, including executions
+   that ran on n8n 3.x, is lost. The module-managed instance holds only the
+   n8n database unless you added others; check before you restore. Confirm
+   the project, instance name and backup ID. A restore of a small database
+   took about 8 minutes in testing.
+
+   ```bash
+   gcloud sql backups restore <backup-id> --restore-instance=<instance-name>
+   ```
+
+   For an external PostgreSQL server, restore only the n8n database with
+   that server's own tools.
+
+3. **Apply the previous module version** with the same inputs as before the
+   upgrade, including its `n8n_chart_version`. The plan shows the Helm
+   release going back to the previous chart, plus any resources this
+   release added or changed (for example the task-runner token Secret). The
+   restore itself shows only as refresh drift on the Cloud SQL instance.
+   The Helm upgrade sets the main and webhook-processor replica counts again,
+   so those pods start on the restored database.
+
+   Module versions before this release always set `atomic = true` on the
+   Helm release. If this apply fails, Helm rolls the release back to the
+   chart 2.0 revision and starts n8n 3.x mains, which migrate the restored
+   database again. Raise `n8n_helm_timeout` for this apply if the cluster is
+   slow to start pods. If the apply fails anyway, go back to step 1, restore
+   the backup again, and retry.
+
+4. **Resume the workers.** Remove the pause annotation; KEDA then scales the
+   workers back to their configured minimum. A Helm upgrade does not remove
+   an annotation added with `kubectl`, so this step is required.
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas-
+   ```
+
+5. **Check the result.** The pods report the previous n8n version, and
+   workflows, credentials and execution history match the state at the time
+   of the backup. Credentials only decrypt if the encryption key is the one
+   that was in use when the backup was taken; the module keeps its key across
+   upgrades, so this holds unless you changed `n8n_encryption_key` or the core
+   Secret in between. Run `terraform plan` once more and expect no changes.
 
 ### `n8n_image_tag` must read as n8n 3.x
 
@@ -338,23 +417,29 @@ the new chart version, render this module's effective values with
 `helm template` against the pinned chart and work through every reported
 key, rather than discovering them one `apply` at a time.
 
-### Image pull Secrets attach through a chart-native value now
+### Image pull Secrets keep the module-managed ServiceAccount
 
-Chart 2.0 renders `imagePullSecrets` on every n8n pod and the Helm test pod
-([n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)).
-`n8n_image_pull_secrets` now maps straight to that value; the module no
-longer takes over the n8n Kubernetes ServiceAccount to attach the secrets
-(there was no other way in under chart 1.x). If a previous apply set
-`n8n_image_pull_secrets`, this upgrade recreates the ServiceAccount under
-the chart's own name and ownership: the module-managed
-`<n8n_kube_svc_account>-pull` account is destroyed, and the chart creates
-`n8n_kube_svc_account` (annotated for Workload Identity, same as before).
-This is a ServiceAccount identity change, not just an ownership change:
-update any external RBAC `RoleBinding`/`ClusterRoleBinding`, Workload
-Identity binding, or other reference that still names the old
-`-pull`-suffixed account. Image-pull and Workload Identity behavior for
-n8n's own pods remain unchanged, but pods now carry `imagePullSecrets`
-directly and the chart owns the ServiceAccount.
+Chart 2.0 can render `imagePullSecrets` on every n8n pod itself
+([n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)). This
+module does not use that value. With `n8n_image_pull_secrets` set, it keeps
+the chart 1.x arrangement: it creates its own ServiceAccount,
+`<n8n_kube_svc_account>-pull`, with the pull secrets attached and the
+Workload Identity annotation, and the pods run as that account.
+
+Switching to the chart's value would change the pods' ServiceAccount, and so
+their Workload Identity principal. Terraform would delete the old account
+and replace the binding before Helm replaces the pods. A live upgrade test
+measured up to about 3 minutes 43 seconds in which the running pods got no
+Google credentials from the metadata server. Anything that uses the pod's
+Google identity fails during that window, for example application default
+credentials in workflows, Cloud SQL IAM authentication, or Google API calls.
+
+So when `n8n_image_pull_secrets` was already set before the upgrade and
+stays set, the upgrade changes neither the ServiceAccount nor its Workload
+Identity binding. Setting it for the first time, or clearing it, still
+switches the pods between the chart's account and `<n8n_kube_svc_account>-pull`,
+on any module version; make that change in its own apply, at a quiet time.
+terraform-aws-n8n keeps its takeover for the same reason.
 
 ### Workers and webhook processors start through the image entrypoint
 

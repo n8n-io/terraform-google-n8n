@@ -12,7 +12,7 @@ Chart 2.0 shipped as a tagged stable release,
 [`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
 (`n8n_chart_version` default: **2.0.0**). Verified directly against that
 tag (`N8N_CHART_DIR` pointed at a `v2.0.0` checkout). Besides
-`imagePullSecrets` (below), it folds in: env delivered as per-component maps
+`imagePullSecrets` (below, not used by this module), it folds in: env delivered as per-component maps
 via `envFrom` instead of nine `extraEnv`/`extraEnvFrom` lists
 (n8n-io/n8n-hosting#250); `editor.url`/`webhook.url` as the chart-native
 source of `N8N_EDITOR_BASE_URL`/`N8N_WEBHOOK_URL`, dropping
@@ -32,7 +32,7 @@ this module's own rendered values; none hit a retired key). See
 | Chart key | Module surface | Notes |
 | --- | --- | --- |
 | `image` | `n8n_image_repository`, `n8n_image_tag` | |
-| `imagePullSecrets` | `n8n_image_pull_secrets` | New top-level key in chart 2.0 (#180); the module passes the list straight through to every n8n pod. No module-managed ServiceAccount takeover |
+| `imagePullSecrets` | Not set | New top-level key in chart 2.0 (#180). The module does not use it: `n8n_image_pull_secrets` attaches the secrets to a module-managed ServiceAccount instead (see `serviceAccount`), so an upgrade does not change the pods' ServiceAccount or Workload Identity principal |
 | `nameOverride` | Not surfaced | No caller need identified; the module's own naming (`friendly_name_prefix`) already scopes resource names |
 | `fullnameOverride` | Not surfaced | Same as `nameOverride` |
 | `commonLabels` | Not surfaced directly | The module sets its own label set on the resources it creates; chart-level `commonLabels` would duplicate that without a documented gap |
@@ -66,7 +66,7 @@ this module's own rendered values; none hit a retired key). See
 | `podSecurityContext` | Not surfaced (chart default retained) | Nested `shared`/`main`/`worker`/`webhookProcessor` maps (chart 1.16.0 added the per-role split, n8n-hosting#236; chart 2.0 kept it, dropping the old top-level `securityContext` alias). None set, so the chart's own `shared` default pod security context applies to every role |
 | `containerSecurityContext` | Not surfaced (chart default retained) | Nested `shared`/`main`/`worker`/`webhookProcessor`/`taskRunner` maps (chart 1.16.0 added the per-container split, n8n-hosting#236; chart 2.0 kept it, dropping the old top-level `securityContext` alias). None set, so the chart's own hardened `shared` default (no privilege escalation, all capabilities dropped) still applies to every container |
 | `rbac` | Not surfaced | Chart defaults retained |
-| `serviceAccount` | Derived (annotated for Workload Identity, `var.n8n_kube_svc_account` for the name) | The chart always creates and owns this account; `n8n_image_pull_secrets` attaches through the top-level `imagePullSecrets` value above, not through a serviceAccount override |
+| `serviceAccount` | Derived (annotated for Workload Identity); `n8n_image_pull_secrets` (indirectly, via ownership transfer) | The chart creates `var.n8n_kube_svc_account` by default. With pull secrets set, the module takes over `serviceAccount.create = false` and `name = <n8n_kube_svc_account>-pull`, a module-managed account that carries the secrets and the Workload Identity annotation |
 | `networkPolicy` | Not surfaced | No `NetworkPolicy` resource is created by this module |
 | `probes` | Not surfaced (chart defaults retained) | Worker liveness/readiness/startup default to the queue health HTTP endpoint since #233 (previously an always-true `pgrep` exec check); the module sets no `probes.worker.*` override |
 | `lifecycle` | `n8n_termination_grace_period` (main preStop only) | |

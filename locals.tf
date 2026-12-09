@@ -222,6 +222,28 @@ locals {
   n8n_disabled_modules = join(",", compact([
     var.n8n_external_secrets_enabled ? "" : "external-secrets",
   ]))
+
+  # ── n8n Kubernetes ServiceAccount ownership ────────────────────────────────
+  # The chart creating its own ServiceAccount is the arrangement we want, with
+  # one exception: n8n_image_pull_secrets. Chart 1.x rendered imagePullSecrets
+  # nowhere, so the module attaches the secrets to a ServiceAccount it owns
+  # (serviceAccount.create = false with an externally managed name). Chart 2.0
+  # renders a top-level imagePullSecrets value natively (n8n-hosting#180), but
+  # the module deliberately keeps this takeover: switching an existing
+  # deployment to the chart's own account changes the pods' Kubernetes
+  # ServiceAccount and so their Workload Identity principal. Terraform deletes
+  # the old account and replaces the binding before Helm replaces the pods,
+  # and a live upgrade test measured up to about 3 minutes 43 seconds in which
+  # running pods got no Google credentials from the metadata server. Same
+  # design as terraform-aws-n8n, which also keeps its takeover on chart 2.0.
+  #
+  # The module-managed account uses a different name than the chart's default
+  # (var.n8n_kube_svc_account) so enabling n8n_image_pull_secrets on an
+  # already-applied stack does not collide with the account Helm still owns;
+  # the Workload Identity binding (workload_identity.tf) targets whichever name
+  # is effective.
+  n8n_manages_service_account = length(var.n8n_image_pull_secrets) > 0
+  n8n_service_account_name    = local.n8n_manages_service_account ? "${var.n8n_kube_svc_account}-pull" : var.n8n_kube_svc_account
 }
 
 # ── Ownership-neutral effective coordinates ──────────────────────────────────

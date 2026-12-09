@@ -136,24 +136,34 @@ run "image_pull_policy_rejects_invalid_value" {
   expect_failures = [var.n8n_image_pull_policy]
 }
 
-# ── Image pull Secrets ────────────────────────────────────────────────────────
-# Chart 2.0 renders imagePullSecrets natively (n8n-io/n8n-hosting#180), so the
-# module passes var.n8n_image_pull_secrets straight through as a chart value;
-# it no longer takes over the ServiceAccount from the chart. The Workload
-# Identity binding therefore targets var.n8n_kube_svc_account unconditionally,
-# whether or not pull secrets are set (asserted below instead of a
-# module-managed ServiceAccount resource, which no longer exists).
+# ── Image pull Secrets and ServiceAccount ownership ───────────────────────────
+# Chart 2.0 can render imagePullSecrets itself (n8n-io/n8n-hosting#180), but
+# the module keeps the chart 1.x ServiceAccount takeover so an upgrade does not
+# change the pods' ServiceAccount or Workload Identity principal (see
+# local.n8n_manages_service_account). These runs pin both halves: no takeover
+# and the chart's own account by default, and the -pull account plus a
+# matching binding once pull secrets are set.
 
-run "image_pull_secrets_defaults_to_empty" {
+run "image_pull_secrets_default_to_empty_and_chart_owns_service_account" {
   command = plan
 
   assert {
     condition     = length(var.n8n_image_pull_secrets) == 0
     error_message = "n8n_image_pull_secrets should default to an empty list."
   }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n) == 0
+    error_message = "No module-managed ServiceAccount should be created when n8n_image_pull_secrets is empty; the chart creates its own."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n]"
+    error_message = "Without pull secrets, the Workload Identity binding must target the chart's own ServiceAccount (n8n_kube_svc_account)."
+  }
 }
 
-run "image_pull_secrets_does_not_move_service_account_ownership" {
+run "image_pull_secrets_move_service_account_ownership_to_module" {
   command = plan
 
   variables {
@@ -162,8 +172,23 @@ run "image_pull_secrets_does_not_move_service_account_ownership" {
   }
 
   assert {
-    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n]"
-    error_message = "Setting n8n_image_pull_secrets must not change which ServiceAccount the Workload Identity binding targets; the chart always owns var.n8n_kube_svc_account."
+    condition     = length(kubernetes_service_account_v1.n8n) == 1
+    error_message = "A module-managed ServiceAccount should be created when n8n_image_pull_secrets is non-empty."
+  }
+
+  assert {
+    condition     = kubernetes_service_account_v1.n8n[0].metadata[0].name == "n8n-pull"
+    error_message = "The module-managed ServiceAccount should use a name distinct from the chart's default (n8n) to avoid a collision on an already-applied stack."
+  }
+
+  assert {
+    condition     = [for s in kubernetes_service_account_v1.n8n[0].image_pull_secret : s.name] == ["ar-pull-creds"]
+    error_message = "The module-managed ServiceAccount must carry the configured image pull Secret."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n-pull]"
+    error_message = "The Workload Identity binding must follow the module-managed ServiceAccount, so the pods' identity does not change on upgrade."
   }
 }
 
@@ -220,7 +245,7 @@ run "image_pull_secrets_accepts_max_length_label" {
   }
 
   assert {
-    condition     = length(var.n8n_image_pull_secrets) == 1
+    condition     = length(kubernetes_service_account_v1.n8n) == 1
     error_message = "A 63-character label is valid and must be accepted."
   }
 }
