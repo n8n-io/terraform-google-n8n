@@ -155,6 +155,90 @@ run "exclusion_without_window_rejected" {
   ]
 }
 
+# ── Malformed recurring_window timestamps are rejected ──────────────────────
+
+run "recurring_window_bad_start_time_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "not-a-timestamp"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+  }
+
+  expect_failures = [
+    var.gke_maintenance_recurring_window,
+  ]
+}
+
+run "recurring_window_bad_end_time_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "not-a-timestamp"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+  }
+
+  expect_failures = [
+    var.gke_maintenance_recurring_window,
+  ]
+}
+
+# ── Malformed exclusion timestamps are rejected ──────────────────────────────
+
+run "exclusion_bad_start_time_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "not-a-timestamp"
+        end_time   = "2027-01-05T00:00:00Z"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+run "exclusion_bad_end_time_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "2026-12-20T00:00:00Z"
+        end_time   = "not-a-timestamp"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
 # ── gke_release_channel validation ──────────────────────────────────────────
 
 run "unspecified_channel_rejected" {
@@ -254,3 +338,64 @@ run "maintenance_inputs_ignored_when_existing" {
     check.gke_tuning_ignored_when_existing,
   ]
 }
+
+# ── create_gke = false: invalid managed-cluster tuning values are ignored,
+# only the existing check warns ─────────────────────────────────────────────
+
+run "invalid_channel_ignored_when_existing" {
+  command = plan
+
+  variables {
+    create_gke                             = false
+    existing_gke_cluster_name              = "existing-cluster"
+    existing_gke_prerequisites_attestation = true
+    gke_release_channel                    = "UNSPECIFIED"
+  }
+
+  expect_failures = [
+    check.gke_tuning_ignored_when_existing,
+  ]
+}
+
+run "bad_min_master_version_ignored_when_existing" {
+  command = plan
+
+  variables {
+    create_gke                             = false
+    existing_gke_cluster_name              = "existing-cluster"
+    existing_gke_prerequisites_attestation = true
+    gke_min_master_version                 = "not-a-version"
+  }
+
+  expect_failures = [
+    check.gke_tuning_ignored_when_existing,
+  ]
+}
+
+run "exclusions_without_window_ignored_when_existing" {
+  command = plan
+
+  variables {
+    create_gke                             = false
+    existing_gke_cluster_name              = "existing-cluster"
+    existing_gke_prerequisites_attestation = true
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "2026-12-20T00:00:00Z"
+        end_time   = "2027-01-05T00:00:00Z"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    check.gke_tuning_ignored_when_existing,
+  ]
+}
+
+# ── create_gke = true (default): the same values are still rejected by
+# variable validation. See unspecified_channel_rejected,
+# bad_min_master_version_rejected, and exclusion_without_window_rejected
+# above, which already cover this with create_gke left at its default of
+# true. ───────────────────────────────────────────────────────────────────

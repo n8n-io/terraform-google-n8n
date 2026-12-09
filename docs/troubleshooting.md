@@ -243,20 +243,21 @@ or any auto-upgrade setting.
 **Fix**
 
 Set `gke_maintenance_recurring_window` to confine non-emergency maintenance
-to a window you choose (e.g. a weekly low-traffic slot), and/or add an entry
-to `gke_maintenance_exclusions` to hold maintenance off entirely across a
-specific period (a release, a freeze, a migration). A `scope =
-"NO_MINOR_UPGRADES"` or `"NO_MINOR_OR_NODE_UPGRADES"` exclusion also holds
-the cluster's Kubernetes minor in place without pinning
-`gke_min_master_version`. Both are ignored when `create_gke = false`;
-configure maintenance on the existing cluster out of band instead.
+to a window you choose (e.g. a weekly low-traffic slot). A recurring window
+is required before you can add an entry to `gke_maintenance_exclusions` to
+hold maintenance off entirely across a specific period (a release, a
+freeze, a migration). A `scope = "NO_MINOR_UPGRADES"` or
+`"NO_MINOR_OR_NODE_UPGRADES"` exclusion also holds the cluster's Kubernetes
+minor in place without pinning `gke_min_master_version`. Both are ignored
+when `create_gke = false`; configure maintenance on the existing cluster
+out of band instead.
 
 **Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
-extended support) ends, GKE force-upgrades nodes regardless of any
-exclusion; a `"NO_UPGRADES"` exclusion active at that point can delay the
-forced upgrade by at most 90 days, not indefinitely. Plan a deliberate
-chart/version requalification before that window runs out rather than
-relying on the exclusion alone.
+extended support) ends, the upgrade becomes mandatory: GKE force-upgrades
+nodes regardless of any exclusion. A `"NO_UPGRADES"` exclusion active at
+that point can defer the forced upgrade by at most 90 days, not
+indefinitely. Plan a deliberate chart/version requalification before that
+window runs out rather than relying on the exclusion alone.
 
 ## Switching `gke_release_channel` to a slower channel on an existing cluster
 

@@ -112,9 +112,11 @@ this project adheres to the stability contract in
   landing whenever GKE schedules it (a node-pool upgrade surges and drains
   pods, restarting n8n's main, worker, and webhook-processor pods). Both
   default to a shape (`null` / `[]`) that renders no `maintenance_policy`
-  block, so existing deployments see no plan change until set. Ignored when
-  `create_gke = false`; the existing `gke_tuning_ignored_when_existing` check
-  now also warns on these two when set alongside a customer-managed cluster.
+  block, so existing deployments see no plan change until set. These
+  validations only apply when the module manages the cluster (`create_gke
+  = true`); with `create_gke = false` the inputs are ignored, with the
+  existing `gke_tuning_ignored_when_existing` check now also warning on
+  these two when set alongside a customer-managed cluster.
   See "Seeing and delaying an upcoming GKE upgrade" in
   `docs/troubleshooting.md`. Closes n8n-io/terraform-google-n8n#60.
 
@@ -155,7 +157,11 @@ this project adheres to the stability contract in
   `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
   `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it in place instead. `EXTENDED` is
   now documented: it adds a per-cluster fee and keeps minor upgrades through
-  extended support, about 10 months past standard support.
+  extended support, about 10 months past standard support. This and the
+  `gke_min_master_version`, maintenance-window, and exclusion validations
+  below apply only when the module manages the cluster (`create_gke =
+  true`); with `create_gke = false` these inputs are ignored, and
+  `gke_tuning_ignored_when_existing` warns instead of a hard plan error.
 
 - `gke_min_master_version` now validates at plan time: it must be empty, or
   a version like `"1.34"` or `"1.34.5-gke.1234"`, instead of failing only at
