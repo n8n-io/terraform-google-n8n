@@ -77,7 +77,7 @@ output "static_ip_name" {
   value       = module.n8n.static_ip_name
 }
 
-# ── Values for the Secrets you create (README step 4) ────────────────────────
+# ── Values for the Secrets you create (README step 3) ────────────────────────
 
 output "n8n_database_password" {
   description = "Cloud SQL password for the n8n-enterprise-db-secret Secret."

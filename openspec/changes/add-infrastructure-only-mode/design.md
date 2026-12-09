@@ -118,10 +118,12 @@ unaffected.
    convention for an ignored input is a non-failing `check`. For a credential
    the module cannot place anywhere, that is wrong: a literal would still be
    written to Terraform state while doing nothing. In this mode validation
-   rejects non-null literals for every credential the module would otherwise
+   rejects non-null literals for the credentials the module would otherwise
    write into a Kubernetes Secret: `n8n_license_key`, `n8n_encryption_key`,
-   `redis_password`, and the literal database password input. The full list is
-   fixed in task 1 by reading each `kubernetes_secret` in `n8n.tf`. Existing
+   and, only on the path that would copy them, `redis_password` (external
+   Redis), the literal database password (external database) and
+   `gcs_hmac_secret` (bring-your-own HMAC key). On the module-managed paths
+   those inputs are ignored and not rejected. Existing
    `*_secret_ref` inputs (license, license cert, credentials overwrite,
    database password, Redis password) stay legal in both modes and change which
    Secret name appears in the values; this module already has more refs than

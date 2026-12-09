@@ -6,7 +6,7 @@ friendly_name_prefix = "dev"
 n8n_fqdn             = "n8n.example.com"
 cloud_dns_zone_name  = "my-cloud-dns-zone" # empty = manage the A-record yourself
 
-# The license reaches n8n through a Kubernetes Secret YOU create (README step 4);
+# The license reaches n8n through a Kubernetes Secret YOU create (README step 3);
 # a literal key is rejected in infrastructure-only mode. These are the defaults.
 # n8n_license_key_secret_ref = { name = "n8n-license-secret", key = "license-key" }
 

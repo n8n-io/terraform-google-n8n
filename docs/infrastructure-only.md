@@ -175,9 +175,11 @@ the module's A-record provides when `cloud_dns_zone_name` is set.
 
 The module would create these with its defaults; adjust to your
 `n8n_webhook_hpa_*` and PDB settings. The selectors are the labels the chart puts
-on the Deployments' pods. The `app.kubernetes.io/instance` value is the Helm
-release name (`n8n`): if you install under another name, change it in both
-budgets, or they match no pods.
+on the Deployments' pods. The Helm release name (`n8n`) appears in the
+`app.kubernetes.io/instance` label and in the HPA's `scaleTargetRef`
+(`n8n-webhook-processor`), because the chart names Deployments after the
+release: if you install under another name, change both in every object here,
+or they match no pods.
 
 ```yaml
 apiVersion: autoscaling/v2
