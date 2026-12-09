@@ -185,7 +185,7 @@ output "n8n_main_route_prefixes" {
 }
 
 output "n8n_webhook_route_prefixes" {
-  description = "Path prefixes that must route to n8n_webhook_service_name: /webhook, /webhook-waiting, /form, /form-waiting, and /mcp."
+  description = "Path prefixes that must route to n8n_webhook_service_name rather than n8n_main_service_name. The main pods run with production webhooks disabled and serve none of these, so a request that reaches them never runs a workflow (a POST can return 404, and a GET that accepts HTML can return the editor page with a 200): /webhook, /webhook-waiting, /form, /form-waiting, /mcp, and the Slack and Telegram human-in-the-loop callbacks /webhook-waiting-slack and /webhook-waiting-telegram. The two callbacks are separate paths that the /webhook-waiting prefix does not match."
   value       = local.effective_webhook_route_prefixes
 }
 

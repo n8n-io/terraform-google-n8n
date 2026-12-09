@@ -316,8 +316,10 @@ load-balancer teardown delay. The n8n Helm release still creates its
 `Service` objects. Build a compatible ingress from the stable outputs:
 `n8n_main_service_name`, `n8n_webhook_service_name`, `n8n_service_port`,
 `n8n_main_route_prefixes`, and `n8n_webhook_route_prefixes` (the latter
-covers `/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, and `/mcp`,
-all of which must route to the webhook service, not the main service).
+covers `/webhook`, `/webhook-waiting`, `/form`, `/form-waiting`, `/mcp`, and
+the Slack and Telegram human-in-the-loop callbacks `/webhook-waiting-slack`
+and `/webhook-waiting-telegram`, all of which must route to the webhook
+service, not the main service).
 
 `n8n_main_hpa_enabled`, `n8n_webhook_hpa_enabled`, and
 `n8n_worker_keda_enabled` are each independent. Disabling one omits the
@@ -439,10 +441,19 @@ referencing the key.
 
 A customer-managed ingress must route every prefix in
 `n8n_webhook_route_prefixes` (`/webhook`, `/webhook-waiting`, `/form`,
-`/form-waiting`, `/mcp`) to `n8n_webhook_service_name`, and everything else to
-`n8n_main_service_name`. Routing a webhook prefix to the main service instead
-still serves traffic, but defeats the point of running dedicated webhook
-processor pods (webhook load no longer isolates from UI/API load).
+`/form-waiting`, `/mcp`, `/webhook-waiting-slack`, and
+`/webhook-waiting-telegram`) to `n8n_webhook_service_name`, and everything
+else to `n8n_main_service_name`. The last two are the fixed paths n8n 2.32.0
+and later serves the Slack and Telegram human-in-the-loop callbacks on; they
+are separate paths, not sub-paths of `/webhook-waiting`. All seven assume
+n8n's default endpoint names; if you override `N8N_ENDPOINT_WEBHOOK_WAIT` or
+a related endpoint variable, route the matching paths yourself.
+
+The main pods run with production webhooks disabled, so a webhook-family
+request routed to `n8n_main_service_name` never runs a workflow. A `POST`
+can return `404`, and a `GET` that accepts HTML can return the editor page
+with a `200`. Neither response means the webhook, form, MCP call, or
+callback reached n8n.
 
 ## Customer-managed resource teardown boundary
 

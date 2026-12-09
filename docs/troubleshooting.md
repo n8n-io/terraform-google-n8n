@@ -407,23 +407,40 @@ gcloud kms keys add-iam-policy-binding <key> --keyring <ring> --location <loc> \
 
 **Symptom**
 
-Webhook or MCP calls are slow, get rate-limited, or interfere with UI/API
-traffic, even though the deployment otherwise works.
+Webhook, form, or MCP calls never start a workflow, while the editor works.
+A `POST` returns `404`. A `GET` from a browser returns the editor page with
+a `200` instead of the expected response. Slack or Telegram approval buttons
+from a "Send and wait for response" node never resume the execution.
 
 **Cause**
 
-A hand-built ingress (`create_ingress = false`) routed one or more of
+The request reached the main pods instead of the webhook processors. The
+module runs n8n with production webhooks disabled on the main pods, so they
+have no handler for these paths. A hand-built ingress
+(`create_ingress = false`) routed one or more of
 `n8n_webhook_route_prefixes` (`/webhook`, `/webhook-waiting`, `/form`,
-`/form-waiting`, `/mcp`) to `n8n_main_service_name` instead of
-`n8n_webhook_service_name`, defeating the point of dedicated webhook
-processor pods, see
+`/form-waiting`, `/mcp`, `/webhook-waiting-slack`, `/webhook-waiting-telegram`)
+to `n8n_main_service_name` instead of `n8n_webhook_service_name`, or its
+catch-all rule matched first, see
 [Ingress route ownership](./customer-managed-infrastructure.md#ingress-route-ownership).
+
+For the Slack and Telegram callbacks only, the module-managed Ingress has the
+same cause on module versions up to and including 0.2.0. It did not route
+`/webhook-waiting-slack` or `/webhook-waiting-telegram`: they are separate
+paths that the `/webhook-waiting` prefix does not match. Use a module
+version later than 0.2.0, which routes both paths.
 
 **Fix**
 
 Update the ingress rules so every prefix in `n8n_webhook_route_prefixes`
-targets `n8n_webhook_service_name`, and every other path targets
-`n8n_main_service_name`, both on `n8n_service_port`.
+targets `n8n_webhook_service_name`, declared before any catch-all rule, and
+every other path targets `n8n_main_service_name`, both on
+`n8n_service_port`. Iterate the output rather than hardcoding the prefixes,
+so new entries reach your ingress on the next apply. The output assumes
+n8n's default endpoint names. If you override `N8N_ENDPOINT_WEBHOOK_WAIT`
+or a related endpoint variable through `n8n_extra_env`, add the matching
+paths yourself, including the Slack and Telegram callbacks (the waiting
+endpoint followed by `-slack` or `-telegram`).
 
 ## Customer-managed resource teardown: destroy touches something you own
 

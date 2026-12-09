@@ -1111,8 +1111,9 @@ resource "kubernetes_ingress_v1" "n8n" {
       content {
         host = host.value
         http {
-          # Webhook, webhook-waiting, form, form-waiting, and mcp traffic must
-          # go to the dedicated webhook-processor (local.effective_webhook_
+          # Webhook, webhook-waiting, form, form-waiting, mcp, and the Slack
+          # and Telegram human-in-the-loop callback paths must go to the
+          # dedicated webhook-processor (local.effective_webhook_
           # route_prefixes, the same list the n8n_webhook_route_prefixes
           # output exposes for a customer-managed ingress). Production
           # webhooks are disabled on main pods
