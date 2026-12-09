@@ -234,7 +234,7 @@ output "n8n_service_account_name" {
 }
 
 output "n8n_secret_names" {
-  description = "Names of the Kubernetes Secrets the Helm values reference when the module owns them, and the names the operator must use with create_kubernetes_resources = false. Keys: core (key N8N_ENCRYPTION_KEY), license (license-key), db (password), redis (password), redis_auth (password; managed Memorystore AUTH), redis_username (username), redis_tls (ca.crt, tls), ca_bundle (ca.crt), s3 (accessSecret), task_runner_token (N8N_RUNNERS_AUTH_TOKEN). Only the ones the chosen inputs actually reference are read; a *_secret_ref input replaces the matching name. See docs/infrastructure-only.md."
+  description = "Built-in names of the Kubernetes Secrets the Helm values reference when the module owns them, and the names the operator must use with create_kubernetes_resources = false. Keys: core (key N8N_ENCRYPTION_KEY), license (license-key), db (password), redis (password), redis_auth (password; managed Memorystore AUTH), redis_username (username), redis_tls (ca.crt, tls), ca_bundle (ca.crt), s3 (accessSecret), task_runner_token (N8N_RUNNERS_AUTH_TOKEN). Only the ones the chosen inputs actually reference are read. This output does NOT follow a *_secret_ref / *_secret_name input: the Helm values reference a caller-supplied Secret by its own name and key, so create that Secret, not the built-in entry. See docs/infrastructure-only.md."
   value       = local.k8s_secret_names
 }
 

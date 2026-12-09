@@ -21,9 +21,12 @@ The runnable walkthrough is [`examples/infrastructure-only`](../examples/infrast
 
 Everything that does not depend on a Kubernetes object:
 
-- the VPC, GKE cluster and node pool (or your existing cluster), Cloud SQL,
-  Memorystore, GCS and its HMAC key, Cloud KMS keys, and the Google service
-  account with its `workloadIdentityUser` binding;
+- the VPC and GKE cluster and node pool (or your existing cluster, per
+  `create_gke`), Cloud SQL (`create_postgres_instance`), Memorystore
+  (`create_redis_instance`), GCS and its HMAC key (`create_gcs_bucket`,
+  `gcs_hmac_service_account_email`), Cloud KMS keys, and the Google service
+  account with its `workloadIdentityUser` binding, each only as far as its own
+  ownership switch says the module owns it;
 - the global static IP, the Cloud DNS A-record(s) when `cloud_dns_zone_name` is
   set, the pre-shared SSL certificate for `tls_mode = custom` / `self_signed`,
   and the Cloud Armor policy for `ingress_source_cidrs`.
@@ -88,8 +91,10 @@ only controller the module would install. Install it before n8n: the values set
 |---|---|---|
 | KEDA | `keda` | `keda` from `keda_chart_repository`, version `keda_chart_version` |
 
-KEDA must be able to read Secrets in the n8n namespace when Redis uses AUTH,
-which is the KEDA chart's default. `existing_keda_prerequisites_attestation` is
+KEDA must be able to read Secrets in the n8n namespace when the
+TriggerAuthentication exists, that is when Redis uses AUTH or in-transit
+encryption (it references the AUTH Secret and the Redis CA Secret), which is
+the KEDA chart's default. `existing_keda_prerequisites_attestation` is
 not needed in this mode.
 
 The identity that ran `terraform apply` is not granted any cluster role. An
@@ -123,22 +128,23 @@ input.
 | `n8n-license-secret` (or the ref's name) | `license-key` (or the ref's key) | your license activation key | `n8n_license_key_secret_ref` is set, or neither license reference is |
 | the `n8n_license_cert_secret_ref` name | the ref's key (default `cert`), read as `N8N_LICENSE_CERT` | your base64-encoded offline license certificate | `n8n_license_cert_secret_ref` is set |
 | `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | you generate it | always |
-| `n8n-enterprise-db-secret` | `password` | `n8n_database_password` output | managed Cloud SQL, or an external DB without a ref |
+| `n8n-enterprise-db-secret` | `password` | `n8n_database_password` output | managed Cloud SQL. External database: the Secret named by `n8n_database_password_secret_ref`, which you create |
 | `n8n-redis-auth-secret` | `password` | `redis_auth_string` output | managed Memorystore with `redis_auth_enabled` |
 | `n8n-redis-tls-secret` | `ca.crt`, `tls` (`enable`) | `redis_server_ca_pem` output | managed Memorystore with in-transit encryption |
-| `n8n-redis-secret` | `password` | your external Redis password | external Redis without a ref |
+| the `redis_password_secret_ref` name | the ref's key | your external Redis password | external Redis (a literal `redis_password` is rejected) |
 | `n8n-redis-username-secret` | `username` | your external Redis username | external Redis with `redis_username` |
-| `n8n-s3-secret` | `accessSecret` | `gcs_hmac_secret` output | module-created HMAC key, or BYO HMAC without `gcs_hmac_secret_name` |
+| `n8n-s3-secret` | `accessSecret` | `gcs_hmac_secret` output | module-created HMAC key. Bring-your-own HMAC: the Secret named by `gcs_hmac_secret_name`, which you create |
 | `n8n-ca-bundle-secret` | `ca.crt` | `n8n_ca_bundle_pem` output | `n8n_extra_ca_pem` is set |
 
 The module rejects, in this mode, a literal `n8n_license_key` and
-`n8n_encryption_key`, and the credentials it would otherwise copy into a
+`n8n_encryption_key`. On the default path they populate module-created
+Secrets; here no Secret exists to hold them, so they would only be written to
+Terraform state. It also rejects the credentials it would otherwise copy into a
 Secret on an external path: `redis_password` (external Redis),
 `n8n_database_password` (external database) and `gcs_hmac_secret`
-(bring-your-own HMAC key). With no Secret to put them in they would only be
-written to Terraform state. This is a hard validation, not the warning the
-repo uses for other ignored inputs. On the module-managed paths those inputs
-are ignored anyway and are not rejected. Use the matching `*_secret_ref` /
+(bring-your-own HMAC key). This is a hard validation, not the warning the
+repo uses for other ignored inputs. Those last three are ignored, not
+rejected, on the module-managed paths. Use the matching `*_secret_ref` /
 `*_secret_name` inputs. The `n8n_encryption_key` output is `null` in this mode.
 
 `n8n_database_password` is `null` with `postgres_password_write_only = true`;
@@ -179,7 +185,9 @@ on the Deployments' pods. The Helm release name (`n8n`) appears in the
 `app.kubernetes.io/instance` label and in the HPA's `scaleTargetRef`
 (`n8n-webhook-processor`), because the chart names Deployments after the
 release: if you install under another name, change both in every object here,
-or they match no pods.
+or they match no pods. The manifests carry no `metadata.namespace`: apply them
+with `kubectl -n <n8n_kube_namespace> apply -f -`, or they land in the wrong
+namespace.
 
 ```yaml
 apiVersion: autoscaling/v2

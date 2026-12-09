@@ -2,7 +2,7 @@
 
 Small-tier sizing, as [`../small`](../small), but Terraform provisions Google
 Cloud only and makes no call to the Kubernetes API
-(`create_kubernetes_resources = false`). This root declares and configures no
+(`create_kubernetes_resources = false`). This root configures no
 `kubernetes`, `helm` or `kubectl` provider, so a first `apply` needs no cluster
 endpoint, no kubeconfig and no token. You install KEDA and n8n yourself with
 your own tooling (Helm, Argo CD, Flux); the steps below use `kubectl` and
@@ -21,9 +21,16 @@ uninstall n8n and delete the namespace and the Secrets it created.
   Either disable it out-of-band, or set `manage_sa_key_org_policy = true` to have
   Terraform do it (needs `roles/orgpolicy.policyAdmin`).
 - `gcloud auth application-default login`.
-- `kubectl`, `helm`, `jq` and `openssl` on the machine that installs n8n, and a
-  Google identity with `roles/container.developer` on the cluster. The module
-  does not grant cluster access to an operator identity.
+- Deployer IAM: `roles/iam.serviceAccountAdmin` (always: the Workload Identity
+  binding), `roles/resourcemanager.projectIamAdmin` (`create_gke` and
+  `create_postgres_instance` default to true) and `storage.buckets.setIamPolicy`
+  on the bucket (always; `roles/editor` covers a module-created bucket). See
+  [the root README prerequisites](../../README.md) for the full list.
+- `kubectl`, `helm`, `jq` and `openssl` on the machine that installs n8n, and
+  cluster access for the identity that runs them (for example
+  `roles/container.developer` or another IAM path, plus a Kubernetes RBAC
+  binding where your cluster needs one). The module does not grant cluster
+  access to an operator identity.
 
 ## Usage
 
@@ -74,6 +81,7 @@ printf '%s' "$KEY" | kubectl -n "$NS" create secret generic n8n-enterprise-secre
 # n8n_license_key_secret_ref (defaults: n8n-license-secret / license-key).
 LICENSE_SECRET=n8n-license-secret
 LICENSE_FIELD=license-key
+: "${N8N_LICENSE_KEY:?export N8N_LICENSE_KEY (your license activation key) first}"
 printf '%s' "$N8N_LICENSE_KEY" | kubectl -n "$NS" create secret generic "$LICENSE_SECRET" \
   --from-file="$LICENSE_FIELD"=/dev/stdin
 
@@ -125,12 +133,13 @@ terraform output -raw n8n_managed_certificate_manifest | kubectl apply -f -
 ### 5. Install n8n
 
 ```bash
-terraform output -raw n8n_helm_values > /tmp/n8n-values.yaml
+VALUES_FILE="$(mktemp)"   # mode 0600; the values can carry proxy credentials
+terraform output -raw n8n_helm_values > "$VALUES_FILE"
 helm upgrade --install n8n \
   "$(terraform output -raw n8n_chart_repository)/n8n" \
   --version "$(terraform output -raw n8n_chart_version)" \
-  --namespace "$NS" --values /tmp/n8n-values.yaml --wait --timeout 15m
-rm /tmp/n8n-values.yaml
+  --namespace "$NS" --values "$VALUES_FILE" --wait --timeout 15m
+rm -f "$VALUES_FILE"
 ```
 
 This is for the default OCI repository. For an `https://` chart repository use
@@ -170,10 +179,10 @@ jq -n \
   | kubectl apply -f -
 ```
 
-This example uses `tls_mode = "google_managed"`. With `custom` or `self_signed`
-replace the `managed-certificates` annotation with
-`ingress.gcp.kubernetes.io/pre-shared-cert: $(terraform output -raw
-ssl_certificate_name)`.
+This example uses `tls_mode = "google_managed"` and does not pass `tls_mode`
+through. With `custom` or `self_signed` in your own root, replace the
+`managed-certificates` annotation with
+`ingress.gcp.kubernetes.io/pre-shared-cert: <ssl_certificate_name output>`.
 
 Optional, as the module would create them: a CPU HorizontalPodAutoscaler for the
 `n8n-webhook-processor` Deployment and PodDisruptionBudgets

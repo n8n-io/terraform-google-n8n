@@ -283,9 +283,9 @@ Same four layers as AWS and Azure, with the GKE caveats noted:
 | CRD manifests as outputs | no | `TriggerAuthentication`, AGIC rewrite | `BackendConfig`, `FrontendConfig`, `ManagedCertificate`, `TriggerAuthentication` |
 | Operator-built Ingress | from outputs | from outputs | From outputs (decision 6) |
 | ServiceAccount handling | operator, via Pod Identity names | operator | Operator; WI binding stays (decision 4) |
-| EKS access entries / Azure RBAC | documented gap | documented gap | GKE: operator needs `roles/container.developer` on their identity; documented, not implemented |
+| EKS access entries / Azure RBAC | documented gap | documented gap | GKE: the operator needs cluster access, for example `roles/container.developer` or another IAM path plus an appropriate Kubernetes RBAC binding; documented, not implemented |
 | Smoke-test option | `SMOKE_SKIP_STORAGECLASS` | `SMOKE_SKIP_OPERATOR_INSTALLED_CONTROLLERS` | One option covering no module-installed KEDA, Ingress, StorageClass |
-| Example | `examples/infrastructure-only` | same | Same, small sizing, Memorystore with AUTH/TLS on |
+| Example | `examples/infrastructure-only` | same | Same, small sizing; Memorystore AUTH/TLS off by default, enabled through the module inputs |
 | Teardown ordering | n/a | n/a | New: LB must be gone before destroy (decision 9) |
 | Chart baseline | 2.0.0 | 2.0.0 | 2.0.0 (adopted in #53, merged) |
 
