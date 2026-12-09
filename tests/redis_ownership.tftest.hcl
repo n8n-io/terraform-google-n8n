@@ -450,9 +450,11 @@ run "redis_key_prefix_null_plans_cleanly" {
 }
 
 # A caller-supplied n8n_extra_env entry named N8N_REDIS_KEY_PREFIX must be
-# rejected: config.extraEnv is appended last (Kubernetes last-wins) and would
-# otherwise silently override the module's own N8N_REDIS_KEY_PREFIX value
-# whenever redis_key_prefix is set.
+# rejected: the module emits this name in env.shared from redis_key_prefix, and
+# var.n8n_extra_env's map is merged last (n8n.tf), so a duplicate would silently
+# override the module's own N8N_REDIS_KEY_PREFIX value; the chart does not
+# compute this name itself (it renders QUEUE_BULL_PREFIX from redis.prefix), so
+# only the module's plan-time reserved-name guard rejects it.
 run "extra_env_rejects_n8n_redis_key_prefix_name" {
   command = plan
 

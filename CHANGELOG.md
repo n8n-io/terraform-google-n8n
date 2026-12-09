@@ -7,12 +7,217 @@ this project adheres to the stability contract in
 
 ## [Unreleased]
 
+### Added
+
+- `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n Helm
+  release; `cleanup_on_fail` is always `false`. Before this input the
+  release was always `atomic = true, cleanup_on_fail = true`. An automatic
+  rollback restores the previous Kubernetes objects but never the database,
+  so once a newer n8n has migrated it (as n8n 3.0's first start does), the
+  old release can start against a schema it cannot run on. Ports
+  terraform-aws-n8n#224. The upgrade guide now has step-by-step rollback
+  instructions (stop all n8n pods, restore the database, apply the previous
+  module version, resume the workers), verified end to end in a live
+  test. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#rolling-back-to-n8n-2x).
+- `n8n_pruning_enabled` (bool, default `true`): maps to the chart's
+  `executions.pruning.enabled` (`EXECUTIONS_DATA_PRUNE`). Chart 2.0 computes
+  `EXECUTIONS_DATA_PRUNE` from this value and fails the render on a
+  duplicate, so this is now the only way to turn pruning off. Ports
+  terraform-aws-n8n#224.
+- **Breaking:** `n8n_chart_version` now rejects any chart below major 2 at
+  plan time (a new `validation` block), not just a soft warning in the
+  variable description. The module sends n8n's environment through chart
+  2.0's `env.shared`/`env.worker` maps unconditionally; a chart 1.x ignores
+  both in favor of its own pre-2.0 `config.extraEnv` list, so every
+  setting the module delivers through those maps would be silently
+  dropped and n8n would start misconfigured. Chart 1.x is unsupported. Mirrors
+  terraform-aws-n8n#206 and terraform-azurerm-n8n#91. **Known limitation:**
+  `examples/worker-pools` cannot currently be deployed as a result: its
+  feature (`queueMode.workerGroups`, n8n-io/n8n-hosting#189) exists only on
+  the chart's `preview/worker-pools` branch, which predates chart 2.0's env
+  model and has not been rebased onto it, so no chart build both renders
+  the feature and clears this new floor. An existing `n8n_worker_pools`
+  deployment has no in-place upgrade path and no workaround: stay on module
+  `0.2.0` until a chart 2.x build that renders `queueMode.workerGroups` is
+  published. See `examples/worker-pools/README.md`.
+- **Breaking:** `n8n_chart_version` also rejects the `2.0.0-rc.N` release
+  candidates. They clear the major-2 floor but run n8n 2.x by default
+  (`2.0.0-rc.2`: appVersion `2.47.4`) and do not render the values the
+  stable `2.0.0` chart settled on. Use `2.0.0` or later. Same rule as
+  terraform-aws-n8n.
+- `n8n_otel_exporter_otlp_headers_secret_ref` and
+  `n8n_log_streaming_destinations_secret_ref` (`{ name, key }`, `key`
+  defaulting to `headers` and `destinations`): Secret-reference
+  alternatives to `n8n_otel_exporter_otlp_headers` and
+  `n8n_log_streaming_destinations`, each mutually exclusive with its
+  literal input. Chart 2.0 renders literal `env.shared` values into the n8n
+  env ConfigMap, so those credential-bearing values became readable by
+  anyone who can read ConfigMaps in the namespace. A reference renders as a
+  `secretKeyRef`, which the chart keeps in each container's `env` list, and
+  the value never enters Terraform state or the Helm release. The OTLP input
+  matches terraform-aws-n8n's name and shape. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#credential-bearing-env-values-move-to-secret-references).
+
 ### Changed
 
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
+- `n8n_kube_svc_account` is now validated at plan time: it must be a valid
+  Kubernetes ServiceAccount name (a DNS-1123 subdomain of 253 characters or
+  fewer), and 248 characters or fewer while `n8n_image_pull_secrets` is
+  set, because the module then creates `<n8n_kube_svc_account>-pull`. A
+  name that fails either rule already failed at apply time.
+- **Breaking:** `n8n_task_runner_timeout` now defaults to `null` (was
+  `300`). The module then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's
+  own default applies: 60 seconds on n8n 3.x, down from n8n 2.x's 300.
+  Set `300` to keep the old limit. While set, the value now also reaches
+  the task-runner sidecar's own `env.taskRunner` map, because the runner
+  applies the limit too and `env.shared` does not reach it. Ports
+  terraform-aws-n8n#224.
+- **Breaking:** `n8n_execution_concurrency_limit` now defaults to `-1`
+  (was `100`) and is emitted as `N8N_CONCURRENCY_PRODUCTION_LIMIT` in the
+  chart's `env.worker` map, only while not `-1`. Chart 2.0 removed
+  `executions.concurrency.productionLimit` (the key this module previously
+  sent, which chart 2.0 rejects outright), so this is now a literal env var
+  reaching workers alone, not main or webhook-processor pods. At `-1`,
+  n8n's own default of 10 concurrent executions per worker applies, down
+  from the `100` this module previously pinned. Set `100` to keep the old
+  ceiling. `N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in
+  `local.n8n_managed_env_names` whenever this is not `-1`:
+  `n8n_extra_env`/`n8n_worker_extra_env`/a worker pool's `extra_env` reject
+  that literal name then, since the module's own `env.worker` merge would
+  otherwise silently override a caller entry instead of letting it conflict
+  loudly. Ports terraform-aws-n8n#206.
+- **Breaking:** the task runner auth token (`taskRunners.authToken`) now
+  reaches the chart through a dedicated, always-created
+  `kubernetes_secret_v1.n8n_task_runner_token` (key
+  `N8N_RUNNERS_AUTH_TOKEN`) referenced via `existingSecret`/
+  `existingSecretKey`. Chart 2.0 removed `taskRunners.authToken.value`
+  (`values.schema.json`), so the literal `random_password.task_runner_token`
+  value this module previously sent directly is no longer a valid chart
+  value; the token itself does not change. Ports terraform-aws-n8n#206/#223.
+- **Breaking:** `n8n_task_runner_python_enabled` must now be `true`; `false`
+  fails the plan. Chart 2.0 removed `taskRunners.nativePythonRunner`, the
+  chart value this input used to map to, so there is no longer a way to
+  disable the native Python runner through this module. Use a task-runner
+  image that omits Python instead (`n8n_task_runner_image_repository` /
+  `n8n_task_runner_image_tag`). Ports terraform-aws-n8n#206.
+- **Breaking:** default `n8n_chart_version` moves to `2.0.0`, tracking
+  n8n-hosting's chart 2.0 line, shipped as the tagged
+  [`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
+  release. This module drops chart 1.x support with this release:
+  there is no dual 1.x/2.x code path, and a chart pinned below `2.0.0` is
+  unsupported. Internally the module now folds `n8n_extra_env`,
+  `n8n_worker_extra_env`, and `n8n_worker_pools[*].extra_env` into the
+  chart's per-component `env.shared`/`env.worker` maps instead of
+  `config.extraEnv`/`queueMode.workerExtraEnv`
+  ([n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250));
+  these module inputs keep the same `{ name, value }` shape, so this is an
+  internal rendering change, not an interface change. The module-managed
+  chart now reads only `N8N_ENCRYPTION_KEY` from the core Secret;
+  `N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL` are no longer read from it
+  (the module already sets explicit public URLs). The module-managed core
+  Secret still carries all three keys, unchanged, because Terraform
+  updates it before the Helm upgrade and chart 1.x pods that start during
+  the upgrade (a restart, a scale-up, or a rollback) read them as required
+  keys. Keep them in a caller-owned `existing_n8n_core_secret_name` Secret
+  too. Same approach as terraform-aws-n8n and terraform-azurerm-n8n. Every n8n pod rolls once on this
+  upgrade because its environment moves into the chart's new
+  per-component ConfigMaps. Also verified against every other chart-2.0
+  change merged alongside #250: native `imagePullSecrets` (#180, which this
+  module deliberately does not use, see the next entry), workers/webhook processors starting through the image
+  entrypoint (#241), worker probes moving to the queue health endpoint
+  (#233), and the chart failing the render on a retired values key (#247);
+  this module's rendered values hit none of the retired keys.
+  **`terraform plan` also now fails when `n8n_image_tag` pins an n8n
+  version below 3.0**, whenever the pinned `n8n_chart_version` is major 2
+  or higher (a precondition on `helm_release.n8n`; chart major 1 is
+  rejected by `n8n_chart_version` validation, including the
+  `examples/worker-pools` preview build): chart 2.0 configures task runners the way n8n 3.x
+  expects, and an n8n 2.x main stops at startup with a missing runner
+  token. An unset `n8n_image_tag` is never checked, since the chart's own
+  n8n 3.x `appVersion` then applies. Ports terraform-aws-n8n#206. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#moving-from-chart-1x-to-20)
+  for the full contract. Verified by rendering the module's values against
+  the real `v2.0.0` tag (`N8N_CHART_DIR`), and confirmed on a live GKE
+  cluster: with `n8n_image_tag` unset, the upgraded release ran the
+  chart's own n8n `3.4.1` `appVersion` (`helm list`), the path this
+  precondition leaves unchecked.
+- **Breaking:** the module no longer sets `pdb.enabled`/`pdb.minAvailable` on
+  the chart's main Helm values; chart 2.0 gates its own main
+  `PodDisruptionBudget` on whether main can run more than one pod
+  ([decision 0004](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/decisions/0004-pdb-needs-a-second-main-pod.md)),
+  so the chart's default (`pdb.enabled: true`, `pdb.minAvailable: 1`) now
+  achieves natively what the module previously set
+  `pdb.minAvailable = 0` for: at one main replica the chart renders no PDB
+  at all, so a node drain can still evict the sole main pod; multi-main
+  keeps the chart's `minAvailable: 1` floor unchanged. No module action is
+  needed in either topology. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#main-poddisruptionbudget-follows-the-chart).
+- `n8n_image_pull_secrets` keeps the module-managed ServiceAccount
+  takeover on chart 2.0: the module still creates
+  `<n8n_kube_svc_account>-pull` with the pull secrets attached, and the
+  Workload Identity binding still targets it. Chart 2.0 can render
+  `imagePullSecrets` itself
+  ([n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)), but
+  switching to it changes the pods' ServiceAccount, and with it their
+  Workload Identity principal. A live upgrade test measured up to about 3
+  minutes 43 seconds in which running pods got no Google credentials,
+  because Terraform deletes the old account and replaces the binding before
+  Helm replaces the pods. Keeping the takeover means upgrading a deployment
+  that already sets `n8n_image_pull_secrets`, and keeps it set, changes
+  neither the ServiceAccount nor its binding. Same design as
+  terraform-aws-n8n. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#image-pull-secrets-keep-the-module-managed-serviceaccount).
+- `existing_n8n_core_secret_name` no longer requires
+  `n8n_license_key_secret_ref`. That requirement was a module-invented rule,
+  not a chart one: the chart's only license/Secret-name rule is that
+  `license.activationKey` and `secretRefs.existingSecret` must not name the
+  same Secret, and this module never sets `license.activationKey` (a direct
+  `n8n_license_key` always wraps into the module's own
+  `kubernetes_secret.n8n_license`, read via `license.existingSecret`).
+  `existing_n8n_core_secret_name` and a direct `n8n_license_key` now plan
+  cleanly together; `n8n_license_key` and `n8n_license_key_secret_ref`
+  remain mutually exclusive. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#license-no-longer-requires-its-own-secret-alongside-an-existing-core-secret).
+
+### Removed
+
+- **Breaking:** `n8n_worker_concurrency` is removed, along with
+  `n8n_worker_pools[*].concurrency`. Chart 2.0 fails the render if
+  `queueMode.workerConcurrency` is set together with
+  `executions.concurrency.productionLimit` in queue mode, which this module
+  always runs, and n8n applies `productionLimit` as each worker's
+  concurrency directly in that case, making a separate `--concurrency` flag
+  redundant as well as rejected. `n8n_execution_concurrency_limit` is now
+  the sole concurrency knob and is the effective per-worker concurrency. If
+  you previously set `n8n_worker_concurrency` to a value other than
+  `n8n_execution_concurrency_limit`, remove it and set
+  `n8n_execution_concurrency_limit` to the concurrency you actually want.
+  See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-is-removed).
+
+### Fixed
+
+- `taskRunners.broker.listenAddress` and `taskRunners.nativePythonRunner`
+  (both retired by chart 2.0's `values.schema.json`) are no longer sent to
+  the chart; the module's rendered values now actually
+  render against `v2.0.0` instead of failing the apply. `taskRunners.broker`
+  still sets `port`; the broker always listens on localhost, which the
+  retired key cannot change anyway.
+- `tests/scripts/smoke-test.sh`'s main-topology detection
+  (`N8N_MULTI_MAIN_SETUP_ENABLED`) now also reads the chart's bulk `envFrom`
+  ConfigMaps (`n8n-main`, and the shared `n8n` ConfigMap for the
+  single-main election-staging literal), not just an individual container
+  `env` entry. Chart 2.0 moved every per-component env var into those
+  ConfigMaps (n8n-io/n8n-hosting decisions/0012-env-as-per-component-maps.md);
+  without this fix the script always fell back to its single-main branch
+  against a real chart-2.0 deployment regardless of actual topology, so a
+  genuine multi-main deployment failed the HPA/strategy/PDB assertions.
+  Live testing of this PR against a real GKE cluster exposed the issue.
 
 ## [0.2.0] - 2026-10-31
 

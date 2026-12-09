@@ -12,12 +12,30 @@ cloud_dns_zone_name  = "my-cloud-dns-zone"            # empty = manage the A-rec
 # manage_sa_key_org_policy = true
 
 # ── Worker pools (EARLY ALPHA) ────────────────────────────────────────────────
-# Required: n8n >= 2.39.0 and a chart that renders queueMode.workerGroups.
-# See README.md, "Getting a chart that renders pools", before applying.
-n8n_image_tag     = "2.39.0"
-n8n_chart_version = "1.11.0-preview.workerpools.1"
+# queueMode.workerGroups. REQUIRED by this example: the module's default
+# chart does not carry the feature, and its values schema rejects the key. That feature
+# (n8n-io/n8n-hosting#189) is merged to the chart's preview/worker-pools
+# branch but not released. It must also be a chart 2.x prerelease: the
+# module's automatic prerelease exemption requires chart major 2 or higher,
+# because a pre-2.0 preview predates the chart 2.0 env.shared/env.worker
+# model and would leave n8n misconfigured. preview/worker-pools has not been
+# rebased onto that model, so no chart 2.x build of this feature exists yet
+# -- this example cannot currently be deployed. Once one does, it would be an
+# official prerelease published from the branch via n8n-io/n8n-hosting#191's
+# "Preview chart" GitHub Action to oci://ghcr.io/n8n-io/n8n-helm-chart, the
+# module's own default n8n_chart_repository (no override needed below), or a
+# preview build you package and push to a registry you control instead; see
+# README.md, "Getting a chart that renders pools". Once the feature is
+# released on a numbered version, pin that instead.
+n8n_chart_version = "2.0.0-preview.workerpools.1"
 # n8n_chart_repository = "oci://ghcr.io/n8n-io/n8n-helm-chart" # the module's default
-# n8n_worker_pools_chart_verified = true # only for a private numbered mirror; see README.md
+# n8n_worker_pools_chart_verified = true # only for a private numbered mirror, or a pre-2.0 preview, you have confirmed renders pools on the chart 2.0 env model; see README.md
+
+# First n8n release that reads N8N_WORKER_POOLS_ENABLED and N8N_WORKER_POOL_NAME
+# is 2.39.0, and chart 2.x needs n8n 3.x, so pin an n8n 3.x version. A preview
+# chart's own default may be older, and an older image ignores both variables
+# without complaint, so pin explicitly.
+n8n_image_tag = "3.4.1"
 
 # ── TLS-inspecting egress proxy / TLS-terminating proxy in front (optional) ──
 # See docs/tls-proxy.md in the module root.

@@ -557,12 +557,12 @@ run "chart_versions_accept_exact_semver" {
   command = plan
 
   variables {
-    n8n_chart_version  = "1.11.0"
+    n8n_chart_version  = "2.1.3"
     keda_chart_version = "2.21.0"
   }
 
   assert {
-    condition     = var.n8n_chart_version == "1.11.0" && var.keda_chart_version == "2.21.0"
+    condition     = var.n8n_chart_version == "2.1.3" && var.keda_chart_version == "2.21.0"
     error_message = "Exact semantic versions must remain accepted."
   }
 }

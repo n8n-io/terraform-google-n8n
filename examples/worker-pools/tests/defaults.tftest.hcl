@@ -12,11 +12,53 @@ mock_provider "kubectl" {}
 mock_provider "helm" {}
 
 variables {
-  project_id        = "test-project"
-  n8n_fqdn          = "n8n.test.example.com"
-  n8n_license_key   = "test-license-key-not-real"
-  n8n_image_tag     = "2.39.0"
-  n8n_chart_version = "1.11.0-preview.workerpools.1"
+  project_id      = "test-project"
+  n8n_fqdn        = "n8n.test.example.com"
+  n8n_license_key = "test-license-key-not-real"
+  n8n_image_tag   = "3.4.1"
+  # Illustrative only: no chart build of this feature exists yet (see
+  # README.md). It must be chart major 2 or higher (this example's own
+  # n8n_chart_version validation requires it, same as the module root), but
+  # preview/worker-pools predates chart 2.0's env model and has not been
+  # rebased onto it, so this version is not actually installable; the
+  # module's precondition on helm_release.n8n takes a prerelease at the
+  # caller's word rather than comparing it against a release that does not
+  # exist yet, which is why this plans cleanly under mocks regardless.
+  n8n_chart_version = "2.0.0-preview.workerpools.1"
+}
+
+run "chart_version_rejects_a_pre_2_0_chart" {
+  command = plan
+
+  # A numbered 1.x chart is well-formed SemVer and would otherwise reach the
+  # module's own precondition on helm_release.n8n, but this example's own
+  # validation now rejects chart major < 2 outright, same as the module root.
+  variables {
+    n8n_chart_version = "1.16.0"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+run "chart_version_rejects_a_pre_2_0_prerelease" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "1.11.0-preview.workerpools.1"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+# Mirrors the module root's 2.0.0-rc.N rejection at this example's own input.
+run "chart_version_rejects_a_2_0_0_release_candidate" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.2"
+  }
+
+  expect_failures = [var.n8n_chart_version]
 }
 
 run "defaults_produce_valid_plan" {

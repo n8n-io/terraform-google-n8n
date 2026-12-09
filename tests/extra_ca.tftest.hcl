@@ -48,7 +48,7 @@ run "redis_tls_only_points_at_redis_ca" {
   }
 
   assert {
-    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && local.n8n_node_extra_ca_certs_env[0].name == "NODE_EXTRA_CA_CERTS" && local.n8n_node_extra_ca_certs_env[0].value == "/etc/n8n-certs/redis-ca.crt"
+    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && try(local.n8n_node_extra_ca_certs_env["NODE_EXTRA_CA_CERTS"], null) == "/etc/n8n-certs/redis-ca.crt"
     error_message = "With managed Redis TLS and no extra CA, NODE_EXTRA_CA_CERTS must point at the Redis CA alone."
   }
 
@@ -81,7 +81,7 @@ run "extra_ca_creates_secret_and_mount" {
   }
 
   assert {
-    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && local.n8n_node_extra_ca_certs_env[0].name == "NODE_EXTRA_CA_CERTS" && local.n8n_node_extra_ca_certs_env[0].value == local.n8n_ca_bundle_mount.mountPath
+    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && try(local.n8n_node_extra_ca_certs_env["NODE_EXTRA_CA_CERTS"], null) == local.n8n_ca_bundle_mount.mountPath
     error_message = "NODE_EXTRA_CA_CERTS must point at the mounted bundle."
   }
 }
@@ -126,7 +126,7 @@ run "extra_ca_with_redis_tls_merges_both" {
   }
 
   assert {
-    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && local.n8n_node_extra_ca_certs_env[0].value == "/etc/n8n-certs/ca-bundle.crt"
+    condition     = length(local.n8n_node_extra_ca_certs_env) == 1 && try(local.n8n_node_extra_ca_certs_env["NODE_EXTRA_CA_CERTS"], null) == "/etc/n8n-certs/ca-bundle.crt"
     error_message = "With both Redis TLS and an extra CA, exactly one NODE_EXTRA_CA_CERTS must point at the merged bundle, not the Redis CA."
   }
 }

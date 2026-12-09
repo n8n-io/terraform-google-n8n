@@ -4,10 +4,11 @@
 # shutdown default, and the n8n_extra_env reserved-name expansion that comes
 # with them.
 #
-# config.extraEnv's actual rendered content lives inside helm_release.n8n.values
-# (a JSON-encoded string, unknown at plan time under the mock provider because
-# it depends on kubernetes_namespace - see AGENTS.md's known mock-provider
-# limitations), so most of this is asserted at the variable-contract layer,
+# env.shared/env.worker's actual rendered content lives inside
+# helm_release.n8n.values (a JSON-encoded string, unknown at plan time under
+# the mock provider because it depends on kubernetes_namespace - see
+# AGENTS.md's known mock-provider limitations), so most of this is asserted
+# at the variable-contract layer,
 # mirroring the existing OpenTelemetry/log-streaming/External-Secrets test
 # pattern. To verify the Helm values end-to-end: run `terraform plan` from
 # examples/small/ with these variables set and inspect the helm_release.n8n
@@ -136,6 +137,12 @@ run "image_pull_policy_rejects_invalid_value" {
 }
 
 # ── Image pull Secrets and ServiceAccount ownership ───────────────────────────
+# Chart 2.0 can render imagePullSecrets itself (n8n-io/n8n-hosting#180), but
+# the module keeps the chart 1.x ServiceAccount takeover so an upgrade does not
+# change the pods' ServiceAccount or Workload Identity principal (see
+# local.n8n_manages_service_account). These runs pin both halves: no takeover
+# and the chart's own account by default, and the -pull account plus a
+# matching binding once pull secrets are set.
 
 run "image_pull_secrets_default_to_empty_and_chart_owns_service_account" {
   command = plan
@@ -148,6 +155,11 @@ run "image_pull_secrets_default_to_empty_and_chart_owns_service_account" {
   assert {
     condition     = length(kubernetes_service_account_v1.n8n) == 0
     error_message = "No module-managed ServiceAccount should be created when n8n_image_pull_secrets is empty; the chart creates its own."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n]"
+    error_message = "Without pull secrets, the Workload Identity binding must target the chart's own ServiceAccount (n8n_kube_svc_account)."
   }
 }
 
@@ -167,6 +179,16 @@ run "image_pull_secrets_move_service_account_ownership_to_module" {
   assert {
     condition     = kubernetes_service_account_v1.n8n[0].metadata[0].name == "n8n-pull"
     error_message = "The module-managed ServiceAccount should use a name distinct from the chart's default (n8n) to avoid a collision on an already-applied stack."
+  }
+
+  assert {
+    condition     = [for s in kubernetes_service_account_v1.n8n[0].image_pull_secret : s.name] == ["ar-pull-creds"]
+    error_message = "The module-managed ServiceAccount must carry the configured image pull Secret."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n-pull]"
+    error_message = "The Workload Identity binding must follow the module-managed ServiceAccount, so the pods' identity does not change on upgrade."
   }
 }
 
@@ -228,6 +250,59 @@ run "image_pull_secrets_accepts_max_length_label" {
   }
 }
 
+# The takeover account is <n8n_kube_svc_account>-pull, so with pull secrets
+# set the base name must leave room for the 5-character suffix within
+# Kubernetes' 253-character ServiceAccount name limit.
+run "kube_svc_account_rejects_invalid_name" {
+  command = plan
+
+  variables {
+    n8n_kube_svc_account = "N8N_SA"
+  }
+
+  expect_failures = [var.n8n_kube_svc_account]
+}
+
+run "kube_svc_account_rejects_249_chars_with_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_image_repository   = "us-docker.pkg.dev/test-project/n8n/n8n"
+    n8n_image_pull_secrets = ["ar-pull-creds"]
+    n8n_kube_svc_account   = join("", [for i in range(249) : "a"])
+  }
+
+  expect_failures = [var.n8n_kube_svc_account]
+}
+
+run "kube_svc_account_accepts_248_chars_with_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_image_repository   = "us-docker.pkg.dev/test-project/n8n/n8n"
+    n8n_image_pull_secrets = ["ar-pull-creds"]
+    n8n_kube_svc_account   = join("", [for i in range(248) : "a"])
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n[0].metadata[0].name) == 253
+    error_message = "A 248-character base name plus the -pull suffix is exactly 253 characters and must be accepted."
+  }
+}
+
+run "kube_svc_account_accepts_249_chars_without_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_kube_svc_account = join("", [for i in range(249) : "a"])
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n) == 0
+    error_message = "Without pull secrets no -pull suffix is added, so a 249-character name must be accepted."
+  }
+}
+
 run "image_pull_secrets_without_image_repository_triggers_check_warning" {
   command = plan
 
@@ -278,7 +353,7 @@ run "custom_image_without_matching_task_runner_tag_triggers_check_warning" {
 
   variables {
     n8n_image_repository = "us-docker.pkg.dev/test-project/n8n/n8n"
-    n8n_image_tag        = "2.27.4-mypackages"
+    n8n_image_tag        = "3.4.1-mypackages"
   }
 
   expect_failures = [check.custom_image_tag_requires_task_runner_tag]
@@ -286,12 +361,12 @@ run "custom_image_without_matching_task_runner_tag_triggers_check_warning" {
 
 # ── Task runner execution timeout (section 12) ────────────────────────────────
 
-run "task_runner_timeout_defaults_to_300" {
+run "task_runner_timeout_defaults_to_null" {
   command = plan
 
   assert {
-    condition     = var.n8n_task_runner_timeout == 300
-    error_message = "n8n_task_runner_timeout should default to 300 seconds."
+    condition     = var.n8n_task_runner_timeout == null
+    error_message = "n8n_task_runner_timeout should default to null, so n8n's own default (60s on n8n 3.x) applies."
   }
 }
 
@@ -990,7 +1065,10 @@ run "execution_data_storage_mode_s3_with_old_image_tag_triggers_check_warning" {
     n8n_image_tag                   = "2.26.0"
   }
 
-  expect_failures = [check.execution_data_s3_requires_n8n_2_27]
+  # This also pins an n8n version below 3.0, which chart 2.x cannot run, so
+  # the image-version precondition on helm_release.n8n fails the plan as
+  # well; the check below still pins the S3-execution-data version logic.
+  expect_failures = [check.execution_data_s3_requires_n8n_2_27, helm_release.n8n]
 }
 
 run "execution_data_storage_mode_s3_with_new_image_tag_plans_cleanly" {
@@ -998,7 +1076,7 @@ run "execution_data_storage_mode_s3_with_new_image_tag_plans_cleanly" {
 
   variables {
     n8n_execution_data_storage_mode = "s3"
-    n8n_image_tag                   = "2.27.4"
+    n8n_image_tag                   = "3.4.1"
   }
 
   assert {

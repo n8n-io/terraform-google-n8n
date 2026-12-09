@@ -11,7 +11,7 @@
 # multi-main, so its absence means single-main (one selected main replica,
 # local.n8n_single_main). Single-main then asserts the main HPA clamp (1/1),
 # the Recreate strategy, and the absence of a main PodDisruptionBudget
-# (chart 1.16.0+ omits it while main has one replica) instead of the
+# (the chart renders none at one replica, decision 0004) instead of the
 # multi-main leader-election checks.
 #
 # It also runs a set of customer-managed infrastructure checks that apply
@@ -261,22 +261,53 @@ fi
 # replica count is 1 (n8n_main_hpa_min_replicas = 1, or
 # n8n_main_fixed_replicas = 1 with n8n_main_hpa_enabled = false) and sets
 # the chart's multiMain.enabled = false. The chart adds the
-# N8N_MULTI_MAIN_SETUP_ENABLED env entry only for multiMain.enabled, and
-# always as valueFrom.configMapKeyRef (templates/_configmap-env.tpl), so the
-# presence of that configMapKeyRef on the main Deployment spec is the
-# topology signal. A literal value for the same name comes from the module's
-# own election staging at one replica (n8n_main_leader_election_enabled =
-# true, local.n8n_main_election_staging_env), which is still single-main.
-# The spec is read rather than a pod so detection works before a pod is
-# Ready. The HPA clamp, strategy, and PDB are asserted below, not used for
-# detection, so a regression in any of them fails instead of silently
-# selecting the other branch. An unreadable Deployment must not be mistaken
-# for "entry absent".
+# N8N_MULTI_MAIN_SETUP_ENABLED env entry only for multiMain.enabled. Chart
+# 1.x rendered it as an individual container env entry
+# (valueFrom.configMapKeyRef, templates/_configmap-env.tpl); chart 2.0
+# renders the whole per-component env map through a bulk envFrom ConfigMap
+# instead (n8n-io/n8n-hosting decisions/0012-env-as-per-component-maps.md),
+# so the key now lives in the "n8n-main" ConfigMap's data rather than as a
+# named env entry. Check both so this still works against the chart-1.x
+# preview build examples/worker-pools pins. A literal value for the same
+# name comes from the module's own election staging at one replica
+# (n8n_main_leader_election_enabled = true,
+# local.n8n_main_election_staging_env), which is still single-main; under
+# chart 2.0 that literal flows into the shared "n8n" ConfigMap (env.shared)
+# instead of an individual env value, so check both there too. The
+# Deployment spec / ConfigMap is read rather than a pod so detection works
+# before a pod is Ready. The HPA clamp, strategy, and PDB are asserted
+# below, not used for detection, so a regression in any of them fails
+# instead of silently selecting the other branch. An unreadable Deployment
+# or ConfigMap must not be mistaken for "entry absent": either failure
+# leaves MAIN_TOPOLOGY/MAIN_MIN at the module's multi-main defaults (set
+# above) instead of classifying as single-main, matching the "falling back
+# to multi-main checks" message below. Only a NotFound on the ConfigMap
+# itself (the chart always renders one for "main") is a genuine "entry
+# absent" signal; any other read error (RBAC, API timeout) is reported and
+# treated as unknown, the same convention as the n8n-worker check above.
 main_election_staged=false
+main_election_unknown=false
+main_topology_unknown=false
 if ! multi_main_ref=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].valueFrom.configMapKeyRef.key}' \
     2>/dev/null); then
   fail "Cannot read Deployment n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
+  main_topology_unknown=true
+elif [[ -z "$multi_main_ref" ]]; then
+  if configmap_err=$(kubectl get configmap n8n-main -n "$NAMESPACE" 2>&1 >/dev/null); then
+    configmap_data=$(kubectl get configmap n8n-main -n "$NAMESPACE" \
+      -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+    [[ "$configmap_data" == "true" ]] && multi_main_ref="true"
+  elif [[ "$configmap_err" != *"NotFound"* ]]; then
+    fail "Cannot read ConfigMap n8n-main in namespace $NAMESPACE, topology unknown, falling back to multi-main checks"
+    info "$configmap_err"
+    main_topology_unknown=true
+  fi
+fi
+
+if [[ "$main_topology_unknown" == true ]]; then
+  : # Keep the multi-main defaults set above; an unreadable Deployment or
+    # ConfigMap must not be misclassified as single-main.
 elif [[ -n "$multi_main_ref" ]]; then
   info "Multi-main topology (chart-rendered N8N_MULTI_MAIN_SETUP_ENABLED on the main Deployment)"
 else
@@ -285,10 +316,20 @@ else
   staged_value=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="n8n-main")].env[?(@.name=="N8N_MULTI_MAIN_SETUP_ENABLED")].value}' \
     2>/dev/null || true)
+  if [[ -z "$staged_value" ]]; then
+    if configmap_n8n_err=$(kubectl get configmap n8n -n "$NAMESPACE" 2>&1 >/dev/null); then
+      staged_value=$(kubectl get configmap n8n -n "$NAMESPACE" \
+        -o jsonpath='{.data.N8N_MULTI_MAIN_SETUP_ENABLED}' 2>/dev/null || true)
+    elif [[ "$configmap_n8n_err" != *"NotFound"* ]]; then
+      main_election_unknown=true
+      warn "Cannot read ConfigMap n8n in namespace $NAMESPACE: leader-election staging unverified"
+      info "$configmap_n8n_err"
+    fi
+  fi
   if [[ "$staged_value" == "true" ]]; then
     main_election_staged=true
   fi
-  info "Single-main topology (no chart-rendered N8N_MULTI_MAIN_SETUP_ENABLED): expecting HPA 1/1, Recreate, no main PodDisruptionBudget"
+  info "Single-main topology (no chart-rendered N8N_MULTI_MAIN_SETUP_ENABLED): expecting HPA 1/1, Recreate, no main PDB"
   if [[ "$main_election_staged" == true ]]; then
     info "Leader election is staged at one replica (n8n_main_leader_election_enabled = true)"
   fi
@@ -418,9 +459,9 @@ if [[ "$MAIN_TOPOLOGY" == "single-main" ]]; then
   # One main without chart multi-main: nothing may run a second main
   # (locals.tf: n8n_effective_main_hpa_max_replicas clamps a module-owned
   # HPA to 1), rollouts must use Recreate so two mains never overlap
-  # (n8n_main_strategy), and no main PodDisruptionBudget object should exist
-  # at all: chart 1.16.0+ omits it while main does not exceed one replica
-  # (n8n-hosting#228), rather than rendering one with minAvailable=0.
+  # (n8n_main_strategy), and the chart renders no main PodDisruptionBudget at
+  # one replica (decisions/0004-pdb-needs-a-second-main-pod.md), so node
+  # drains can evict the only main without the module setting anything.
   #
   # Runtime check in the pod, not the spec: this catches the flag from any
   # source. The command always exits 0 and prints a sentinel when the
@@ -436,6 +477,8 @@ if [[ "$MAIN_TOPOLOGY" == "single-main" ]]; then
         else
           fail "Leader election is staged on the Deployment spec, but the running main pod has N8N_MULTI_MAIN_SETUP_ENABLED='${multi_main}'"
         fi
+      elif [[ "$main_election_unknown" == true && "$multi_main" == "true" ]]; then
+        warn "N8N_MULTI_MAIN_SETUP_ENABLED=true in the running main pod, but leader-election staging could not be verified (ConfigMap n8n unreadable): not asserted as a failure"
       elif [[ "$multi_main" == "true" ]]; then
         fail "N8N_MULTI_MAIN_SETUP_ENABLED=true in the running main pod, but election is not staged by the module; multi-main must be off at one replica"
       elif [[ "$multi_main" == "__unset__" ]]; then
@@ -496,126 +539,28 @@ if [[ "$MAIN_TOPOLOGY" == "single-main" ]]; then
     fail "Main Deployment strategy is '${main_strategy:-<unset>}', expected Recreate for single-main"
   fi
 
-  # n8n_chart_version is caller-overridable (var.n8n_chart_version), so a
-  # valid deployment can still be on an older chart than this module's
-  # current default. Chart < 1.16.0 renders a permissive PDB
-  # (minAvailable=0) for single-main; chart >= 1.16.0 renders no PDB object
-  # at all at one replica (n8n-hosting#228). Branch on the chart actually
-  # deployed (its helm.sh/chart label on the Deployment, e.g. "n8n-1.16.0"),
-  # not a hardcoded assumption, or a correct 1.15.0-or-older single-main
-  # deployment would fail this check.
-
-  # version_at_least <version> <want_major> <want_minor>
-  # Compares only the leading "X.Y" of <version> (ignores patch/prerelease/
-  # build suffixes). Returns 0 when >= want_major.want_minor, 1 when below
-  # it, 2 when <version> cannot be parsed at all. [[ =~ ]] and BASH_REMATCH
-  # are both bash 3.2-compatible (available since bash 3.0).
-  version_at_least() {
-    local version="$1" want_major="$2" want_minor="$3" major minor
-    if [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]]; then
-      major="${BASH_REMATCH[1]}"
-      minor="${BASH_REMATCH[2]}"
+  # The chart renders no main PodDisruptionBudget at one replica (decisions/
+  # 0004-pdb-needs-a-second-main-pod.md), so absence is the pass condition.
+  # Only NotFound means "no PDB"; any other error (RBAC, API timeout) must
+  # not be mistaken for the intended absence.
+  main_pdb_state=present
+  if ! main_pdb_err=$(kubectl get pdb n8n-main -n "$NAMESPACE" 2>&1 >/dev/null); then
+    if [[ "$main_pdb_err" == *"NotFound"* ]]; then
+      main_pdb_state=absent
     else
-      return 2
+      main_pdb_state=unreadable
     fi
-    if [ "$major" -gt "$want_major" ]; then
-      return 0
-    elif [ "$major" -lt "$want_major" ]; then
-      return 1
-    else
-      [ "$minor" -ge "$want_minor" ]
-    fi
-  }
-
-  # Guarded by if/else, not `label=$(...) 2>/dev/null || echo ""`: that
-  # idiom turns a real kubectl read failure (RBAC, API timeout) into a
-  # silent empty string, which would then hit the "can't parse, skip"
-  # branch below and let a transient API error pass as a successful check.
-  # A read failure must FAIL; the version-agnostic fallback is reserved for
-  # a successfully fetched label that is empty or unparsable. stderr goes to
-  # its own file and only stdout is read as the label: a kubectl or
-  # auth-plugin warning on a successful call would otherwise corrupt the
-  # label and send a 1.16.0+ deployment down the older-chart branch. The
-  # `if` form is also required for this script's `set -e`: a bare
-  # `label=$(...); rc=$?` would abort the whole script on the exact failure
-  # this is meant to catch.
-  chart_label_err=$(mktemp)
-  if deployed_chart_label=$(kubectl get deployment n8n-main -n "$NAMESPACE" \
-    -o jsonpath='{.metadata.labels.helm\.sh/chart}' 2>"$chart_label_err"); then
-    deployed_chart_version="${deployed_chart_label#n8n-}"
-
-    # Guarded by if/else, not a bare call: under this script's `set -e`, a
-    # plain `version_at_least ...; rc=$?` would abort the whole script the
-    # instant the function returns non-zero (chart < 1.16.0 or unparseable).
-    if version_at_least "$deployed_chart_version" 1 16; then
-      chart_pdb_behavior=0
-    else
-      chart_pdb_behavior=$?
-    fi
-
-    if [ "$chart_pdb_behavior" -eq 2 ]; then
-      # The chart version is unknown, so accept either safe single-main shape
-      # (no main PDB, chart >= 1.16.0; or minAvailable=0, older charts)
-      # instead of skipping: a restrictive budget must still fail. Printing
-      # name|minAvailable with --ignore-not-found keeps a missing PDB (empty
-      # output, exit 0) apart from a failed lookup (non-zero exit). stderr goes
-      # to its own file so a kubectl or auth-plugin warning on a successful
-      # lookup cannot make an absent PDB look like a present one.
-      pdb_lookup_err=$(mktemp)
-      if pdb_lookup=$(kubectl get pdb n8n-main -n "$NAMESPACE" --ignore-not-found \
-        -o jsonpath='{.metadata.name}|{.spec.minAvailable}' 2>"$pdb_lookup_err"); then
-        if [[ -z "$pdb_lookup" ]]; then
-          pass "No main PodDisruptionBudget object (chart version unknown: helm.sh/chart label '${deployed_chart_label:-<empty>}' is not parsable)"
-        elif [[ "${pdb_lookup#*|}" == "0" ]]; then
-          pass "Main PDB minAvailable=0 (chart version unknown: helm.sh/chart label '${deployed_chart_label:-<empty>}' is not parsable)"
-        else
-          pdb_min="${pdb_lookup#*|}"
-          fail "Main PDB minAvailable is '${pdb_min:-<unset>}', expected no main PDB or minAvailable=0 for single-main, otherwise node drains stall on the single main (chart version unknown)"
-        fi
-      else
-        fail "Cannot read PDB n8n-main in namespace $NAMESPACE, single-main PDB state unverified"
-        info "$(cat "$pdb_lookup_err")"
-      fi
-      rm -f "$pdb_lookup_err"
-    elif [ "$chart_pdb_behavior" -eq 0 ]; then
-      # Only NotFound means "chart correctly omitted the PDB at one replica"
-      # (n8n-hosting#228); any other error (RBAC, API timeout) must not fall
-      # through and pass while the PDB's real state is unverified, and a PDB
-      # that DOES exist here is itself the failure.
-      pdb_state=present
-      if ! pdb_err=$(kubectl get pdb n8n-main -n "$NAMESPACE" 2>&1 >/dev/null); then
-        if [[ "$pdb_err" == *"NotFound"* ]]; then
-          pdb_state=absent
-        else
-          pdb_state=unreadable
-        fi
-      fi
-      if [[ "$pdb_state" == unreadable ]]; then
-        fail "Cannot read PDB n8n-main in namespace $NAMESPACE, single-main PDB state unverified"
-        info "$pdb_err"
-      elif [[ "$pdb_state" == absent ]]; then
-        pass "No main PodDisruptionBudget object (chart ${deployed_chart_version} omits it while main has one replica, n8n-hosting#228)"
-      else
-        pdb_min=$(kubectl get pdb n8n-main -n "$NAMESPACE" \
-          -o jsonpath='{.spec.minAvailable}' 2>/dev/null || echo "")
-        fail "Main PodDisruptionBudget n8n-main exists with minAvailable='${pdb_min:-<unset>}'; chart ${deployed_chart_version} (>= 1.16.0) is expected to omit it entirely while main has one replica"
-      fi
-    else
-      pdb_min=$(kubectl get pdb n8n-main -n "$NAMESPACE" \
-        -o jsonpath='{.spec.minAvailable}' 2>/dev/null || echo "")
-      pdb_allowed=$(kubectl get pdb n8n-main -n "$NAMESPACE" \
-        -o jsonpath='{.status.disruptionsAllowed}' 2>/dev/null || echo "")
-      if [ "$pdb_min" = "0" ]; then
-        pass "Main PDB minAvailable=0 on chart ${deployed_chart_version} (< 1.16.0, disruptionsAllowed=${pdb_allowed:-?})"
-      else
-        fail "Main PDB minAvailable is '${pdb_min:-<unset>}' on chart ${deployed_chart_version} (< 1.16.0), expected 0, otherwise node drains stall on the single main"
-      fi
-    fi
-  else
-    fail "Cannot read Deployment n8n-main's helm.sh/chart label in namespace $NAMESPACE, single-main PDB state unverified"
-    info "$(cat "$chart_label_err")"
   fi
-  rm -f "$chart_label_err"
+  if [[ "$main_pdb_state" == unreadable ]]; then
+    fail "Cannot read PodDisruptionBudget n8n-main in namespace $NAMESPACE, single-main drain behavior unverified"
+    info "$main_pdb_err"
+  elif [[ "$main_pdb_state" == absent ]]; then
+    pass "No main PodDisruptionBudget rendered at one main replica (chart decision 0004), node drains can evict the only main"
+  else
+    pdb_min=$(kubectl get pdb n8n-main -n "$NAMESPACE" \
+      -o jsonpath='{.spec.minAvailable}' 2>/dev/null || echo "")
+    fail "Main PodDisruptionBudget n8n-main unexpectedly exists (minAvailable=${pdb_min:-<unset>}); the chart should render none at one main replica"
+  fi
   info "Editor, REST API, and scheduled triggers are interrupted during any main rollout or maintenance in this topology."
 
 elif [[ -n "$main_pod" ]]; then
@@ -1497,7 +1442,7 @@ if [[ -n "$main_pod" ]]; then
     info "n8n_credentials_overwrite_secret_ref not configured (CREDENTIALS_OVERWRITE_DATA_FILE unset)"
   fi
 
-  # Since chart 1.13.0 the task-runner sidecar (and its launcher-config
+  # The task-runner sidecar (and its launcher-config
   # volume) renders on worker pods only in queue mode.
   runner_cfg_pod=$(kubectl get pods -n "$NAMESPACE" \
     -l "app.kubernetes.io/component=worker" \

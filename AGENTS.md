@@ -223,18 +223,22 @@ file. Use `command = plan` unless you specifically need apply semantics.
   counts/other plan-known attributes, or drop the assertion and note that it
   needs a real `apply`.
 
-- **The pinned n8n Helm chart renders `imagePullSecrets` nowhere** (not on the
-  pod spec, not on the ServiceAccount it creates), so a private image registry
-  has no way in through chart values alone. The fix is to take over the
-  ServiceAccount only when there is something to attach
+- **`n8n_image_pull_secrets` takes over the chart's ServiceAccount, even on
+  chart 2.0.** Chart 1.x rendered `imagePullSecrets` nowhere, so the module
+  takes over the ServiceAccount only when there is something to attach
   (`length(var.n8n_image_pull_secrets) > 0`), under a **different name** than
-  the chart's own default, and flip the chart's `serviceAccount.create` to
+  the chart's own default, and flips the chart's `serviceAccount.create` to
   `false` while pointing `serviceAccount.name` at the module-managed one. A
   shared name would collide with the account Helm still owns on the apply
   that first sets the pull secrets (`serviceaccounts "x" already exists`).
   Carry over any annotation the chart's own account would have had (e.g. a
   Workload Identity binding), since ownership moving off the chart also moves
-  responsibility for that annotation.
+  responsibility for that annotation. Chart 2.0 renders a native top-level
+  `imagePullSecrets` value, but do not switch to it: that changes the pods'
+  ServiceAccount and Workload Identity principal on upgrade, and a live test
+  measured minutes in which running pods had no Google credentials, because
+  Terraform deletes the old account and binding before Helm replaces the
+  pods. terraform-aws-n8n keeps its takeover for the same reason.
 
 - **A `dynamic` block whose label matches its own nested attribute name still
   resolves correctly with an explicit `iterator`.** E.g. `kubernetes_ingress_v1`

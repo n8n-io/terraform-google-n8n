@@ -16,7 +16,7 @@
 #
 # helm_release.n8n.values is unknown at plan time under the mock provider
 # (AGENTS.md's known mock-provider limitations), so the database.ssl and
-# extraEnv fragments are asserted against local.n8n_database_ssl_values and
+# env.shared fragments are asserted against local.n8n_database_ssl_values and
 # local.n8n_postgres_ssl_env directly (permitted per AGENTS.md: "A terraform
 # test assert condition can reference module local.* values directly").
 
@@ -42,12 +42,12 @@ run "defaults_render_unverified_ssl_disabled_env" {
   command = plan
 
   assert {
-    condition     = length(local.n8n_postgres_ssl_env) == 1
+    condition     = length(keys(local.n8n_postgres_ssl_env)) == 1
     error_message = "db_postgresdb_ssl_enabled defaults to false and must render exactly one env entry."
   }
 
   assert {
-    condition     = one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_ENABLED"]) == "false"
+    condition     = try(local.n8n_postgres_ssl_env["DB_POSTGRESDB_SSL_ENABLED"], null) == "false"
     error_message = "DB_POSTGRESDB_SSL_ENABLED must default to \"false\"."
   }
 
@@ -65,17 +65,17 @@ run "ssl_enabled_without_verification_matches_previous_hardcoded_behavior" {
   }
 
   assert {
-    condition     = length(local.n8n_postgres_ssl_env) == 2
+    condition     = length(keys(local.n8n_postgres_ssl_env)) == 2
     error_message = "db_postgresdb_ssl_enabled = true must render exactly two env entries when reject_unauthorized stays at its default."
   }
 
   assert {
-    condition     = one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_ENABLED"]) == "true"
+    condition     = try(local.n8n_postgres_ssl_env["DB_POSTGRESDB_SSL_ENABLED"], null) == "true"
     error_message = "DB_POSTGRESDB_SSL_ENABLED must be \"true\" when db_postgresdb_ssl_enabled = true."
   }
 
   assert {
-    condition     = one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"]) == "false"
+    condition     = try(local.n8n_postgres_ssl_env["DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"], null) == "false"
     error_message = "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED must stay \"false\" (matching the previously hardcoded value) when db_postgresdb_ssl_reject_unauthorized is left at its default, so existing callers see no plan diff."
   }
 }
@@ -122,7 +122,7 @@ run "reject_unauthorized_allowed_on_external_path_without_ca" {
   }
 
   assert {
-    condition     = one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"]) == "true"
+    condition     = try(local.n8n_postgres_ssl_env["DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"], null) == "true"
     error_message = "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED must be \"true\" once enabled on the external path."
   }
 
@@ -132,7 +132,7 @@ run "reject_unauthorized_allowed_on_external_path_without_ca" {
   }
 
   assert {
-    condition     = length(local.n8n_postgres_ssl_env) == 2
+    condition     = length(keys(local.n8n_postgres_ssl_env)) == 2
     error_message = "Verification without a CA must render only DB_POSTGRESDB_SSL_ENABLED and DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED."
   }
 }
@@ -167,118 +167,12 @@ run "reject_unauthorized_with_ca_pem_renders_chart_database_ssl" {
     error_message = "database.ssl must set enabled = true and rejectUnauthorized = true so the chart renders the CA and no duplicate DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED."
   }
 
-  # Chart >= 1.15.0 renders DB_POSTGRESDB_SSL_ENABLED itself (n8n-hosting#175)
-  # once database.ssl.enabled is true, so the module must not add a second
-  # entry for the same name.
+  # Chart 2.0 renders DB_POSTGRESDB_SSL_ENABLED itself unconditionally
+  # (n8n-hosting#175) once database.ssl.enabled is true, so the module must
+  # not add a second entry for the same name.
   assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == true && length(local.n8n_postgres_ssl_env) == 1 && one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"]) == "true"
-    error_message = "On chart 1.15.0 with a CA the module's extraEnv must keep only DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED; the chart owns DB_POSTGRESDB_SSL_ENABLED and the CA."
-  }
-}
-
-run "ca_pem_on_chart_before_1_15_keeps_module_ssl_enabled_entry" {
-  command = plan
-
-  variables {
-    create_postgres_instance              = false
-    n8n_database_host                     = "pg.external.example.com"
-    n8n_database_password                 = "external-db-password"
-    db_postgresdb_ssl_enabled             = true
-    db_postgresdb_ssl_reject_unauthorized = true
-    db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nU1lOVEhFVElDLUNBLUE=\n-----END CERTIFICATE-----"
-    n8n_chart_version                     = "1.14.0"
-  }
-
-  # Charts before 1.15.0 render DB_POSTGRESDB_SSL (which n8n does not read), not
-  # DB_POSTGRESDB_SSL_ENABLED, so the module keeps its own entry rather than
-  # rely on n8n deriving TLS from the CA alone.
-  assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == false && length(local.n8n_postgres_ssl_env) == 2 && one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_ENABLED"]) == "true"
-    error_message = "On chart 1.14.0 the module must keep emitting DB_POSTGRESDB_SSL_ENABLED=true next to DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED."
-  }
-}
-
-run "ca_pem_on_unverifiable_chart_repository_keeps_module_ssl_enabled_entry" {
-  command = plan
-
-  variables {
-    create_postgres_instance              = false
-    n8n_database_host                     = "pg.external.example.com"
-    n8n_database_password                 = "external-db-password"
-    db_postgresdb_ssl_enabled             = true
-    db_postgresdb_ssl_reject_unauthorized = true
-    db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nU1lOVEhFVElDLUNBLUE=\n-----END CERTIFICATE-----"
-    n8n_chart_repository                  = "oci://registry.example.com/mirror/n8n-helm-chart"
-  }
-
-  # A mirror's chart contents cannot be verified, so the module keeps its own
-  # entry: a duplicate with the same value does not change n8n's effective
-  # TLS configuration.
-  assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == false && length(local.n8n_postgres_ssl_env) == 2
-    error_message = "On a custom chart repository the module must keep emitting DB_POSTGRESDB_SSL_ENABLED=true."
-  }
-}
-
-run "ca_pem_on_prerelease_chart_keeps_module_ssl_enabled_entry" {
-  command = plan
-
-  variables {
-    create_postgres_instance              = false
-    n8n_database_host                     = "pg.external.example.com"
-    n8n_database_password                 = "external-db-password"
-    db_postgresdb_ssl_enabled             = true
-    db_postgresdb_ssl_reject_unauthorized = true
-    db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nU1lOVEhFVElDLUNBLUE=\n-----END CERTIFICATE-----"
-    n8n_chart_version                     = "1.15.0-rc.1"
-  }
-
-  # A prerelease tag may predate the ConfigMap key the chart needs to render
-  # DB_POSTGRESDB_SSL_ENABLED itself (n8n-hosting#175), so the module keeps
-  # its own entry rather than rely on unverified chart behavior.
-  assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == false && length(local.n8n_postgres_ssl_env) == 2 && one([for e in local.n8n_postgres_ssl_env : e.value if e.name == "DB_POSTGRESDB_SSL_ENABLED"]) == "true"
-    error_message = "On a prerelease chart version the module must keep emitting DB_POSTGRESDB_SSL_ENABLED=true next to DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED."
-  }
-}
-
-run "ca_pem_on_release_with_build_metadata_treats_it_as_the_release" {
-  command = plan
-
-  variables {
-    create_postgres_instance              = false
-    n8n_database_host                     = "pg.external.example.com"
-    n8n_database_password                 = "external-db-password"
-    db_postgresdb_ssl_enabled             = true
-    db_postgresdb_ssl_reject_unauthorized = true
-    db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nU1lOVEhFVElDLUNBLUE=\n-----END CERTIFICATE-----"
-    n8n_chart_version                     = "1.15.0+build.5"
-  }
-
-  # Build metadata after "+" is not a prerelease, so it must still count as
-  # the release and the module must not duplicate DB_POSTGRESDB_SSL_ENABLED.
-  assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == true && length(local.n8n_postgres_ssl_env) == 1
-    error_message = "On chart 1.15.0+build.5 the module must defer DB_POSTGRESDB_SSL_ENABLED to the chart, same as a plain 1.15.0 release."
-  }
-}
-
-run "ca_pem_on_newer_minor_release_defers_to_chart" {
-  command = plan
-
-  variables {
-    create_postgres_instance              = false
-    n8n_database_host                     = "pg.external.example.com"
-    n8n_database_password                 = "external-db-password"
-    db_postgresdb_ssl_enabled             = true
-    db_postgresdb_ssl_reject_unauthorized = true
-    db_postgresdb_ssl_ca_pem              = "-----BEGIN CERTIFICATE-----\nU1lOVEhFVElDLUNBLUE=\n-----END CERTIFICATE-----"
-    n8n_chart_version                     = "1.16.0"
-  }
-
-  assert {
-    condition     = local.n8n_chart_renders_postgres_ssl_enabled == true && length(local.n8n_postgres_ssl_env) == 1
-    error_message = "On chart 1.16.0 the module must defer DB_POSTGRESDB_SSL_ENABLED to the chart."
+    condition     = length(keys(local.n8n_postgres_ssl_env)) == 1 && try(local.n8n_postgres_ssl_env["DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED"], null) == "true"
+    error_message = "On the CA path, the module's env.shared fragment must omit DB_POSTGRESDB_SSL_ENABLED (the chart owns it via database.ssl.enabled) and keep only DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED; the CA itself travels through database.ssl, not env.shared."
   }
 }
 
@@ -625,7 +519,7 @@ run "node_tls_env_in_worker_pool_extra_env_without_ca_triggers_warning" {
     db_postgresdb_ssl_reject_unauthorized = true
     # A worker-pools preview build passes helm_release.n8n's pool precondition
     # (see worker-pools.tf, local.n8n_chart_renders_worker_pools).
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [{
       name      = "heavy"
       extra_env = [{ name = "NODE_TLS_REJECT_UNAUTHORIZED", value = "0" }]

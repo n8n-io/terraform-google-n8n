@@ -18,6 +18,538 @@ or start a fresh `terraform apply` against new state. See
 chart, and CI-toolchain pin this module makes and which bump tier each falls
 into.
 
+## Moving from chart 1.x to 2.0
+
+**Breaking module release.** The default `n8n_chart_version` moves to
+`2.0.0`, tracking n8n-hosting's chart 2.0 line. This module drops chart 1.x
+support with this release: there is no dual 1.x/2.x code path, and a chart
+pinned below `2.0.0` is no longer supported.
+
+Chart 2.0 shipped as the tagged
+[`v2.0.0`](https://github.com/n8n-io/n8n-hosting/releases/tag/v2.0.0)
+release. This module's chart 2.0 support is verified directly against that
+tag (`N8N_CHART_DIR` pointed at a `v2.0.0` checkout) and folds in every
+chart-2.0-line change, not only the env-maps change below:
+[#180](https://github.com/n8n-io/n8n-hosting/pull/180) (native
+`imagePullSecrets`, which this module deliberately does not use; see
+[Image pull Secrets keep the module-managed ServiceAccount](#image-pull-secrets-keep-the-module-managed-serviceaccount)),
+[#241](https://github.com/n8n-io/n8n-hosting/pull/241) (workers and webhook
+processors start through the image entrypoint),
+[#233](https://github.com/n8n-io/n8n-hosting/pull/233) (worker probes move
+to the queue health endpoint),
+[#247](https://github.com/n8n-io/n8n-hosting/pull/247) (the chart fails the
+render on a retired values key instead of silently ignoring it), and
+[#250](https://github.com/n8n-io/n8n-hosting/pull/250) (env delivered as
+per-component maps, below). `database.useExternal`, `redis.useExternal`,
+and `s3.storage.mode` are also retired as of `v2.0.0` and are not set by
+this module. n8n-hosting `main` has since moved past `v2.0.0`
+(`homeEmptyDir`, n8n-hosting#316, not surfaced by this module; appVersion
+bumps); re-read the chart's own
+[`UPGRADING.md`](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/UPGRADING.md)
+before picking up a newer chart pin.
+
+**At a glance.** Each item is covered in detail below.
+
+- **n8n moves to 3.x, and its database migration is one-way.** Back up the
+  database first; a Helm rollback cannot undo it. See
+  [n8n 3.0 and the one-way database migration](#n8n-30-and-the-one-way-database-migration).
+- **`n8n_image_tag` must read as n8n 3.x, or stay unset.** The plan fails on
+  a pinned n8n 2.x tag. See
+  [`n8n_image_tag` must read as n8n 3.x](#n8n_image_tag-must-read-as-n8n-3x).
+- **A failed upgrade no longer rolls itself back by default**
+  (`n8n_helm_atomic`, default `false`). See
+  [n8n 3.0 and the one-way database migration](#n8n-30-and-the-one-way-database-migration).
+- **Pruning can only be turned off with `n8n_pruning_enabled = false`** now,
+  not through `n8n_extra_env`. See
+  [Pruning needs `n8n_pruning_enabled`](#pruning-needs-n8n_pruning_enabled).
+- **Code node tasks stop after 60 seconds**, n8n 3.x's own default, instead
+  of the `300` this module used to pin. Set `n8n_task_runner_timeout = 300`
+  to keep the old limit. See
+  [Task runner timeout follows n8n's own default](#task-runner-timeout-follows-n8ns-own-default).
+- **Workers run 10 executions at a time by default**, not 100
+  (`n8n_execution_concurrency_limit` now defaults to `-1`). Set
+  `n8n_execution_concurrency_limit = 100` to keep the old ceiling. See
+  [`n8n_worker_concurrency` is removed](#n8n_worker_concurrency-is-removed).
+- **The task runner token moves to its own Secret**,
+  `n8n-task-runner-token`. See
+  [Task runner token moves to its own Secret](#task-runner-token-moves-to-its-own-secret).
+- **`n8n_task_runner_python_enabled` is deprecated; `false` fails the
+  plan.** The runner image alone now decides whether Python runs. See
+  [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
+- **Several chart values are retired** and no longer sent. See
+  [Retired chart values](#retired-chart-values).
+- **The core Secret keeps `N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL`** so
+  chart 1.x pods can still start during the upgrade. Do not remove them
+  from a caller-owned core Secret yet. See
+  [Core Secret: chart 2.0 reads only the encryption key](#core-secret-chart-20-reads-only-the-encryption-key).
+- **Chart 2.0 renders literal env values into a ConfigMap.** Move OTLP
+  headers and log streaming destinations that carry credentials to the new
+  `*_secret_ref` inputs. See
+  [Credential-bearing env values move to Secret references](#credential-bearing-env-values-move-to-secret-references).
+- **`n8n_chart_version` rejects the `2.0.0-rc.N` release candidates.** Use
+  `2.0.0` or later.
+
+### n8n 3.0 and the one-way database migration
+
+Chart `2.0.0`'s default image is n8n `3.4.1`. With `n8n_image_tag` left
+unset (the default), this upgrade also moves n8n from 2.x to 3.x. n8n 3.0
+changes the database on its first start, and n8n 2.x cannot run against it
+afterwards, so going back means restoring a database backup, not a Helm
+rollback. Before you apply:
+
+1. In n8n 2.x, open **Settings > Migration Report** as an owner or admin,
+   and fix what it marks "Upgrade blocked" and "Executions will fail". See
+   n8n's
+   [Migration Report guide](https://docs.n8n.io/changelog/v30-migration-tool)
+   and [3.0 breaking changes](https://docs.n8n.io/changelog/v30-breaking-changes/).
+2. Back up the database, and keep the encryption key with the backup.
+3. If your database is large, consider raising `n8n_helm_timeout` for this
+   apply: n8n 3.0 runs its migrations when the first main pod starts, and
+   the apply fails if the release is not ready within the timeout.
+
+`n8n_helm_atomic` (default `false`) controls whether a *failed* upgrade
+rolls itself back automatically. Before this input, the Helm release was
+always `atomic = true, cleanup_on_fail = true`. An automatic rollback
+restores the previous Kubernetes objects but never the database: once n8n
+3.0 has migrated it, an automatic rollback would start the older, now
+rolled-back n8n 2.x release against a schema it cannot run on. With the new
+default, a failed upgrade instead fails the apply and leaves the release as
+it is, for you to inspect and fix forward or roll back by hand (restoring
+the database first). Set `n8n_helm_atomic = true` only for a deployment
+where restoring the previous release is always safe, for example a change
+that touches no database migration.
+
+#### Rolling back to n8n 2.x
+
+n8n 2.x cannot run against a database that n8n 3.x has migrated, so a
+rollback restores the database first and the module version second. Only
+main pods run database migrations: if a main starts while or after the
+restore runs, it can migrate the restored database again. Workers and webhook
+processors do not migrate, but while they run they can take jobs and cause
+side effects (sent emails, API calls) that a database restore cannot undo.
+So stop every n8n pod before you restore.
+
+A live test on GKE ran these steps exactly as written, from this module's
+chart 2.0 release back to its chart 1.16.0 release, and n8n 2.x came back
+with the data from the backup.
+
+1. **Stop all n8n pods.** Executions in flight are interrupted, and webhooks
+   fail until the rollback finishes, so plan a maintenance window. Pause the
+   worker autoscaler first, otherwise KEDA scales the workers back up. The
+   main and webhook-processor HorizontalPodAutoscalers do not scale a
+   Deployment up from 0.
+
+   ```bash
+   NS=<n8n_kube_namespace>
+   kubectl -n "$NS" annotate scaledobject n8n-worker \
+     autoscaling.keda.sh/paused-replicas=0 --overwrite
+   kubectl -n "$NS" scale deployment/n8n-main deployment/n8n-webhook-processor \
+     deployment/n8n-worker --replicas=0
+   kubectl -n "$NS" wait --for=delete pod \
+     -l app.kubernetes.io/name=n8n,app.kubernetes.io/instance=n8n --timeout=10m
+   ```
+
+   If you use `n8n_worker_pools`, pause and stop each pool the same way
+   before the `wait` command. Each pool has its own ScaledObject and
+   Deployment, both named `n8n-worker-<pool name>`, and resumes in step 4.
+   Pools were not part of the tested run.
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker-<pool name> \
+     autoscaling.keda.sh/paused-replicas=0 --overwrite
+   kubectl -n "$NS" scale deployment/n8n-worker-<pool name> --replicas=0
+   ```
+
+   The `annotate` command can print two KEDA warnings, that
+   `PollingInterval` and `CooldownPeriod` are configured but not relevant.
+   They are harmless: KEDA notes that a paused ScaledObject does not poll.
+
+2. **Restore the backup you took before the upgrade.** A Cloud SQL restore
+   replaces the **whole target instance**: every database on it returns to
+   the time of the backup, and every change made since, including executions
+   that ran on n8n 3.x, is lost. The module-managed instance holds only the
+   n8n database unless you added others; check before you restore. Confirm
+   the project, instance name and backup ID. A restore of a small database
+   took 8 to 10 minutes in testing.
+
+   ```bash
+   gcloud sql backups restore <backup-id> --restore-instance=<instance-name>
+   ```
+
+   The command asks for confirmation before it overwrites the instance. Add
+   `--quiet` to skip the prompt when you run it from a script.
+
+   For an external PostgreSQL server, restore only the n8n database with
+   that server's own tools.
+
+3. **Apply the previous module version** with the same inputs as before the
+   upgrade, including its `n8n_chart_version`. The plan shows the Helm
+   release going back to the previous chart, plus any resources this
+   release added or changed (for example the task-runner token Secret). The
+   restore itself shows only as refresh drift on the Cloud SQL instance.
+   The Helm upgrade sets the main and webhook-processor replica counts again,
+   so those pods start on the restored database. Webhook processors accept
+   webhooks again from this point, but the workers stay paused until step 4,
+   so new jobs wait in the queue until then (about 40 seconds in testing).
+
+   Module versions before this release always set `atomic = true` on the
+   Helm release. If this apply fails, Helm rolls the release back to the
+   chart 2.0 revision and starts n8n 3.x mains, which migrate the restored
+   database again. Raise `n8n_helm_timeout` for this apply if the cluster is
+   slow to start pods. If the apply fails anyway, go back to step 1, restore
+   the backup again, and retry.
+
+4. **Resume the workers.** Remove the pause annotation; KEDA then scales the
+   workers back to their configured minimum. A Helm upgrade does not remove
+   an annotation added with `kubectl`, so this step is required.
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas-
+   ```
+
+   Remove the annotation from each worker pool's ScaledObject too, or that
+   pool stays at 0 workers:
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker-<pool name> autoscaling.keda.sh/paused-replicas-
+   ```
+
+5. **Check the result.** The pods report the previous n8n version, and
+   workflows, credentials and execution history match the state at the time
+   of the backup. Credentials only decrypt if the encryption key is the one
+   that was in use when the backup was taken; the module keeps its key across
+   upgrades, so this holds unless you changed `n8n_encryption_key` or the core
+   Secret in between. Run `terraform plan` once more and expect no changes.
+
+### `n8n_image_tag` must read as n8n 3.x
+
+Chart `2.0.0` configures task runners the way n8n 3.x expects
+(`N8N_RUNNERS_MODE=external` on main, no runner token on main, no
+`OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS`). An n8n 2.x main then starts a task
+runner anyway and stops at startup with a missing-auth-token error, so the
+release never becomes ready. `n8n_chart_version`'s own validation already
+requires chart major 2 or higher for every deployment (see "Moving from
+chart 1.x to 2.0" above), so `terraform plan` now unconditionally fails
+whenever `n8n_image_tag` reads as a version below `3.0` (a precondition on
+`helm_release.n8n`), with no exemption. For a custom image
+(`n8n_image_repository` set) whose `n8n_image_tag` carries no version, the
+check instead reads `n8n_task_runner_image_tag` — but only while task
+runners are enabled (`n8n_task_runners_enabled`, the default) and that
+input is itself set, since that is where this module's docs tell you to
+put the underlying n8n version. With task runners disabled, or
+`n8n_task_runner_image_tag` left null, an unversioned custom
+`n8n_image_tag` is not checked at all and the plan proceeds unverified. An
+unset `n8n_image_tag` is never checked either way: the chart's own n8n 3.x
+`appVersion` applies.
+
+### Pruning needs `n8n_pruning_enabled`
+
+Chart 2.0 computes `EXECUTIONS_DATA_PRUNE` from the new
+`n8n_pruning_enabled` input (default `true`) and fails the render if
+`n8n_extra_env`/`n8n_worker_extra_env` also set it, where chart 1.x let a
+duplicate entry silently win. If you previously turned pruning off by
+setting `EXECUTIONS_DATA_PRUNE = "false"` through `n8n_extra_env`, remove
+that entry before you apply: leaving it in place does not turn pruning back
+on, it fails the Helm render outright (chart 2.0 rejects the duplicate), so
+the apply cannot proceed at all until it is removed. Set
+`n8n_pruning_enabled = false` in its place
+(`n8n_pruning_max_age`/`n8n_pruning_max_count` still govern what gets
+pruned).
+
+### Task runner timeout follows n8n's own default
+
+`n8n_task_runner_timeout` now defaults to `null` (was `300`): the module
+then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's own default applies, 60
+seconds on n8n 3.x (down from n8n 2.x's 300). Set `n8n_task_runner_timeout
+= 300` to keep the old limit. While set, the value now also reaches the
+task-runner sidecar's own `env.taskRunner` map, because the runner applies
+the limit too and `env.shared` does not reach it; this is distinct from
+`n8n_task_runner_request_timeout`, which bounds how long n8n waits for a
+runner to accept a task in the first place, not how long the task itself
+may run.
+
+### Python task runner support follows the runner image
+
+Chart 2.0 removed `taskRunners.nativePythonRunner`: the task-runner image
+alone now decides whether Python code execution is available, and the
+chart's default image (`n8nio/runners`) runs it. `n8n_task_runner_python_enabled`
+is deprecated: `true` (the default) still plans and has no effect; `false`
+now fails the plan, where it previously disabled the native Python runner.
+Use a task-runner image that omits Python instead
+(`n8n_task_runner_image_repository`/`n8n_task_runner_image_tag`) if you
+need Python disabled.
+
+### Environment variables move to per-component maps internally
+
+Chart 2.0 removes the `extraEnv`/`extraEnvFrom` lists the module previously
+injected its environment through (`config.extraEnv`,
+`queueMode.workerExtraEnv`, and friends) and replaces them with one flat
+map per component (`env.shared`, `env.main`, `env.worker`,
+`env.webhookProcessor`, `env.taskRunner`; see the chart's
+[decision 0012](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/decisions/0012-env-as-per-component-maps.md)).
+A render fails outright, naming the key, if any retired list still has
+entries
+([decision 0020](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/decisions/0020-retired-values-keys-fail-the-render.md)),
+so there is no silent drop.
+
+**This module's own input interface for environment variables does not
+change.** `n8n_extra_env`, `n8n_worker_extra_env`, and each
+`n8n_worker_pools[*].extra_env` entry still take the same
+`{ name, value }` object list; the module now folds those lists into the
+chart's `env.shared`/`env.worker` maps instead of `config.extraEnv`/
+`queueMode.workerExtraEnv` internally. `env.shared` reaches main, worker,
+and webhook-processor pods, but not the task-runner sidecar, matching the
+reach `config.extraEnv` already had. The offline license certificate
+(`n8n_license_cert_secret_ref`), the TLS proxy hop count
+(`n8n_proxy_hops`), and the extra-CA bundle's `NODE_EXTRA_CA_CERTS` entry
+(`db_postgresdb_ssl_ca_pem`/Memorystore TLS) move the same way, from
+`config.extraEnv` list entries to `env.shared` map entries; none of these
+inputs' own interface changes.
+
+### Core Secret: chart 2.0 reads only the encryption key
+
+Chart 2.0 reads only `N8N_ENCRYPTION_KEY` from the core Secret
+(`secretRefs.existingSecret`, `existing_n8n_core_secret_name`). It no
+longer reads `N8N_HOST`, `N8N_PORT`, or `N8N_PROTOCOL`: the port comes from
+`service.port`, and the public URLs come from `editor.url`/`webhook.url`
+(see [Public URLs must be explicit](#public-urls-must-be-explicit)).
+
+The module-managed core Secret still carries all three keys, with the same
+values as before. Terraform updates this Secret before it upgrades the Helm
+release, and a Helm rollback does not restore a Terraform-owned Secret.
+Chart 1.x main and webhook-processor pods read the three keys as required
+values. Without them, any chart 1.x pod that starts during the upgrade
+stays in `CreateContainerConfigError`: a crash restart, a pod added by an
+autoscaler, or a manual rollback to the 1.x revision. Chart 2.0 ignores the
+keys, so keeping them costs nothing. terraform-aws-n8n and
+terraform-azurerm-n8n keep them for the same reason.
+
+If you supply `existing_n8n_core_secret_name`, keep the three keys in your
+Secret too, until rolling back to a chart 1.x release is no longer
+something you need. Chart 2.0 renders it without error either way.
+
+### Credential-bearing env values move to Secret references
+
+Chart 2.0 renders every literal `env.shared` value into the n8n env
+ConfigMap, which every n8n container loads with `envFrom`. Under chart 1.x,
+the same values were literal entries in each Deployment's pod spec. Two
+inputs commonly carry credentials:
+
+- `n8n_otel_exporter_otlp_headers` (`N8N_OTEL_EXPORTER_OTLP_HEADERS`), for
+  example a collector bearer token.
+- `n8n_log_streaming_destinations` (`N8N_LOG_STREAMING_DESTINATIONS`), for
+  example webhook headers or a Sentry DSN.
+
+After the upgrade, anyone who can read ConfigMaps in the n8n namespace can
+read these values. Both are also stored in Terraform state and in the Helm
+release.
+
+Two new inputs keep the value in a Kubernetes Secret you own instead:
+
+- `n8n_otel_exporter_otlp_headers_secret_ref` (`{ name, key }`, `key`
+  defaults to `headers`). The Secret holds the same header string.
+- `n8n_log_streaming_destinations_secret_ref` (`{ name, key }`, `key`
+  defaults to `destinations`). The Secret holds the complete JSON array
+  that `n8n_log_streaming_destinations` would have been encoded into.
+
+The module renders each as a `secretKeyRef`, which chart 2.0 puts in each
+n8n container's own `env` list, not the ConfigMap. The value never enters
+Terraform state or the Helm release. Each is mutually exclusive with its
+literal input, and each is ignored while its master switch
+(`n8n_otel_enabled`, `n8n_log_streaming_managed_by_env`) is off.
+
+To switch, create the Secret in the n8n namespace first, then set the
+`*_secret_ref` input and clear the literal input in the same apply. The
+module does not check that the Secret or key exists. A missing key shows up
+only as pods stuck in `CreateContainerConfigError`.
+
+When you later rotate the credential, an update to the same Secret name and
+key does not restart the pods: running containers keep the old value. Roll
+the n8n main, worker, and webhook-processor Deployments after the update, or
+point the `*_secret_ref` input at a new Secret name, which changes the pod
+templates and rolls them. Revoke the old credential only after the new one
+works.
+
+Switching inputs stops this module from storing the value. It does not
+remove the literal from older state snapshots, saved plan files, or earlier
+Helm release revisions.
+
+### Task runner token moves to its own Secret
+
+Chart 2.0 removed `taskRunners.authToken.value`
+(`values.schema.json`); the chart now reads the token only through
+`taskRunners.authToken.existingSecret`/`existingSecretKey`, or falls back to
+`N8N_RUNNERS_AUTH_TOKEN` in the core Secret. This module creates its own
+dedicated Secret, `n8n-task-runner-token` (key `N8N_RUNNERS_AUTH_TOKEN`),
+independent of `existing_n8n_core_secret_name` so the token keeps working
+even when the caller owns the core Secret. The token value does not change:
+`random_password.task_runner_token` stays in state. If anything outside this
+module previously read the token from a literal Helm value, repoint it at
+the `n8n-task-runner-token` Secret before you upgrade.
+
+### Public URLs must be explicit
+
+In chart 1.x, n8n fell back to building its public URLs from `N8N_HOST`/
+`N8N_PROTOCOL` when no `editor.url`, `webhook.url`, or ingress host was set.
+This module already sets `n8n_webhook_url` (`N8N_WEBHOOK_URL`) and the
+editor base URL explicitly (see
+[Corrected canonical URLs](#corrected-canonical-urls) below), so an
+existing deployment on this module is not relying on the old fallback.
+Without those, chart 2.0 builds URLs from `localhost` instead, so the
+webhook and OAuth callback URLs n8n reports would point at `localhost`.
+
+### `n8n_worker_concurrency` is removed
+
+Chart 2.0 fails the render if `queueMode.workerConcurrency` is set together
+with `executions.concurrency.productionLimit` (or
+`N8N_CONCURRENCY_PRODUCTION_LIMIT` in `env.shared`/`env.worker`) in queue
+mode, which this module always runs. n8n applies `productionLimit` as each
+worker's concurrency directly in that case, so a separate `--concurrency`
+flag is redundant as well as rejected; `queueMode.workerConcurrency` now
+defaults to empty upstream, and this module never sets it.
+
+Accordingly, **`n8n_worker_concurrency` is removed.** `n8n_worker_pools[*].concurrency`
+is removed with it (workers in a pool shared the same worker template as the
+default worker Deployment). `n8n_execution_concurrency_limit`
+(`N8N_CONCURRENCY_PRODUCTION_LIMIT` / `executions.concurrency.productionLimit`)
+is now the sole concurrency knob and is the effective per-worker concurrency,
+with no separate flag in play. If you previously set `n8n_worker_concurrency`
+to a value different from `n8n_execution_concurrency_limit` expecting the
+flag to win, remove it and set `n8n_execution_concurrency_limit` to the
+concurrency you actually want each worker to run at instead. Separately,
+**`n8n_execution_concurrency_limit` now defaults to `-1`** (n8n's own
+"unlimited" sentinel, was `100`), so a worker you leave at both defaults now
+runs at n8n's own built-in concurrency of 10 instead of the `100` this
+module previously pinned. Set `n8n_execution_concurrency_limit = 100` to
+keep the old ceiling.
+
+### Every pod rolls once
+
+Every n8n pod restarts once on the upgrade apply, because its environment
+moves into the new per-component ConfigMaps. This is in addition to, not a
+replacement for, the chart's existing
+[replica-floor reset on every Helm upgrade](#replica-floor-reset-on-every-helm-upgrade):
+expect main and webhook-processor replicas to drop back to their configured
+floor on this apply too. KEDA-owned worker replica counts remain unaffected by the
+replica-floor reset, but their pod templates still roll with the environment-map change.
+
+### Render before you upgrade
+
+Chart 2.0's own values validation reports every retired key in one render
+instead of failing on the first. Before running `terraform apply` against
+the new chart version, render this module's effective values with
+`helm template` against the pinned chart and work through every reported
+key, rather than discovering them one `apply` at a time.
+
+### Image pull Secrets keep the module-managed ServiceAccount
+
+Chart 2.0 can render `imagePullSecrets` on every n8n pod itself
+([n8n-hosting#180](https://github.com/n8n-io/n8n-hosting/pull/180)). This
+module does not use that value. With `n8n_image_pull_secrets` set, it keeps
+the chart 1.x arrangement: it creates its own ServiceAccount,
+`<n8n_kube_svc_account>-pull`, with the pull secrets attached and the
+Workload Identity annotation, and the pods run as that account.
+
+Switching to the chart's value would change the pods' ServiceAccount, and so
+their Workload Identity principal. Terraform would delete the old account
+and replace the binding before Helm replaces the pods. A live upgrade test
+measured up to about 3 minutes 43 seconds in which the running pods got no
+Google credentials from the metadata server. Anything that uses the pod's
+Google identity fails during that window, for example application default
+credentials in workflows, Cloud SQL IAM authentication, or Google API calls.
+
+So when `n8n_image_pull_secrets` was already set before the upgrade and
+stays set, the upgrade changes neither the ServiceAccount nor its Workload
+Identity binding. Setting it for the first time, or clearing it, still
+switches the pods between the chart's account and `<n8n_kube_svc_account>-pull`,
+on any module version; make that change in its own apply, at a quiet time.
+terraform-aws-n8n keeps its takeover for the same reason.
+
+### Workers and webhook processors start through the image entrypoint
+
+Worker and webhook-processor containers no longer set `command: ["n8n"]`,
+so they start through the image's own entrypoint, the same way main always
+has
+([n8n-hosting#241](https://github.com/n8n-io/n8n-hosting/pull/241)). This
+module sets no container `command` of its own, so no module input changes.
+If you run a custom image (`n8n_image_repository`) that replaces the n8n
+image's `ENTRYPOINT` without passing its arguments on to `n8n`, worker and
+webhook-processor pods will not start their role after this upgrade; an
+image built `FROM n8nio/n8n` that keeps the inherited entrypoint is
+unaffected. Pods mounting `/opt/custom-certificates` (not something this
+module wires up directly) now trust it on every role, not just main.
+
+### Worker probes move to the queue health endpoint
+
+Worker liveness and readiness probes move from an exec check that always
+passed (`pgrep -f 'n8n worker'` matches the probe's own shell) to the n8n
+queue health HTTP endpoint on `redis.healthCheck.port`, plus a new startup
+probe on the same endpoint
+([n8n-hosting#233](https://github.com/n8n-io/n8n-hosting/pull/233)). This
+module sets no `probes.worker.*` or `redis.healthCheck.*` value, so it
+picks up the chart's new default. After this upgrade, a worker that has
+lost its database or Redis connection actually drops out of `Ready`
+(`/healthz/readiness` answers 503) instead of staying marked healthy
+forever; a worker whose health endpoint is not up within the startup
+budget (30 attempts, 10 seconds apart) is restarted. Expect a one-time
+worker rollout on this upgrade as part of the same rollout described
+in [Every pod rolls once](#every-pod-rolls-once), not a second one: both
+changes land in the same Helm upgrade, so Kubernetes applies one combined
+worker pod-template update.
+
+### License no longer requires its own Secret alongside an existing core Secret
+
+Earlier releases of this module required `n8n_license_key_secret_ref`
+whenever `existing_n8n_core_secret_name` was set, on the theory that the
+chart's core-Secret contract required it. It does not: the chart's only
+license/Secret-name rule is that `license.activationKey` and
+`secretRefs.existingSecret` must not name the same Secret, and this module
+never sets `license.activationKey` (a direct `n8n_license_key` always wraps
+into the module's own `kubernetes_secret.n8n_license`, read via
+`license.existingSecret`). That module-invented coupling is removed:
+`existing_n8n_core_secret_name` and a direct `n8n_license_key` now plan
+cleanly together. `n8n_license_key`, `n8n_license_key_secret_ref`, and
+`n8n_license_cert_secret_ref` remain mutually exclusive with each other,
+independent of core-Secret ownership.
+
+### Main PodDisruptionBudget follows the chart
+
+The module no longer sets `pdb.enabled`/`pdb.minAvailable` at all; the
+chart's own default (`pdb.enabled: true`, `pdb.minAvailable: 1`) applies,
+gated by the chart's own render condition
+([decision 0004](https://github.com/n8n-io/n8n-hosting/blob/main/charts/n8n/decisions/0004-pdb-needs-a-second-main-pod.md)):
+a main `PodDisruptionBudget` renders only when main can run more than one
+pod (effective main replicas > 1, or `hpa.main` enabled with
+`minReplicas > 1`). Single-main no longer has any main PDB at all: Helm
+deletes the earlier `minAvailable: 0` PDB this module used to set on this
+upgrade, since the chart itself renders none at one replica; node-drain
+behavior for the single main pod is unchanged (drains could always evict
+it, now because no PDB exists instead of a permissive one). Multi-main is
+unchanged: the chart's `minAvailable: 1` floor still applies. Note the
+chart's own caveat that a main `hpa` with `minReplicas: 1` still follows
+`replicaCount` at render time, not the HPA's live replica count, so the
+PDB gate is evaluated against the values you pass, not cluster state.
+
+### Retired chart values
+
+Chart 2.0 removed the following Helm values. This module no longer sends
+any of them; a chart that still receives one (for example on a private
+`n8n_chart_repository` mirror that has not picked up the retirement) fails
+the render outright, naming the key, rather than silently ignoring it:
+
+- `database.useExternal`, `redis.useExternal` - retired in favor of always
+  rendering the module's own connection settings.
+- `s3.storage.mode` - `s3.enabled` alone now selects the S3 binary-data
+  mode.
+- `taskRunners.broker.listenAddress` - the broker always listens on
+  localhost, where the sidecar it talks to already runs.
+- `taskRunners.authToken.value` - replaced by
+  `taskRunners.authToken.existingSecret`; see
+  [Task runner token moves to its own Secret](#task-runner-token-moves-to-its-own-secret).
+- `taskRunners.nativePythonRunner` - replaced by the task-runner image
+  itself deciding whether Python runs; see
+  [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
+
 ## Google provider floor raised to ~> 8.0
 
 **Breaking, every caller of the root module:** the `google` and `google-beta`
@@ -228,12 +760,14 @@ Check these points before you apply:
   single-main deployment (permissive, since evicting the sole main is
   allowed); the chart now renders **no PDB object at all** unless main
   exceeds one replica, counting both `replicaCount`/`multiMain.replicas`
-  and `hpa.main.minReplicas` (n8n-hosting#228). The module's own values are
-  unchanged: it still sets `pdb.enabled = true` and derives
-  `minAvailable` from `local.n8n_main_pdb_min_available` (0 for single-main,
-  1 otherwise). Only the chart's rendering decision changed. After this
-  upgrade, `kubectl get pdb -n <namespace>` on a single-main deployment
-  returns no `n8n-main` PDB at all, not one with `minAvailable: 0`.
+  and `hpa.main.minReplicas` (n8n-hosting#228). On chart 2.0 the module no
+  longer sets a `pdb` value at all (see "Main PodDisruptionBudget follows
+  the chart" above); on 1.16.0 the module still set `pdb.enabled = true`
+  and derived `minAvailable` from `local.n8n_main_pdb_min_available` (0 for
+  single-main, 1 otherwise). Only the chart's rendering decision changed on
+  this bump. After this upgrade, `kubectl get pdb -n <namespace>` on a
+  single-main deployment returns no `n8n-main` PDB at all, not one with
+  `minAvailable: 0`.
   `tests/scripts/check-n8n-chart.sh`'s single-main fixture was updated to
   assert the PDB's absence in that topology instead of its `minAvailable`
   value (it always renders the one pinned chart).
@@ -289,6 +823,8 @@ Check these points before you apply:
   `podSecurityContext`/`containerSecurityContext` overrides, `hostAliases`,
   `image.digest`/`taskRunners.image.digest`, and `persistence.annotations`
   (n8n-hosting#243, #236, #167, #240) are new; the module sets none of them.
+  On chart 2.0, the module does set `editor.url`/`webhook.url` (see "Moving
+  from chart 1.x to 2.0" above).
 
 ## Moving from chart 1.14.0 to 1.15.0
 
@@ -465,12 +1001,8 @@ default), otherwise `n8n_main_fixed_replicas`. A selected count of `1` is
 default. `n8n_main_leader_election_enabled` can override election independently:
 `null` preserves this inference, `true` enables election even at one replica,
 and `false` is rejected above one selected replica. At a selected count of one,
-`Recreate`, a main PDB minimum of 0, and the managed HPA maximum of 1 remain
-in effect regardless of election mode. On chart `1.16.0` and newer, no main
-PDB renders at all while selected count is one, instead of one with
-`minAvailable: 0` (see "Moving from chart 1.15.0 to 1.16.0"); the module's
-own derived minimum of 0 is unchanged either way, only whether the chart
-turns it into a rendered object.
+`Recreate` and the managed HPA maximum of 1 remain in effect regardless of
+election mode; the chart renders no main PodDisruptionBudget at one replica.
 
 Chart `1.10.1` rejects `multiMain.enabled = true` below two replicas. During
 staging, that chart setting stays false and the module injects the literal
@@ -491,11 +1023,9 @@ and apply the plan during a quiet maintenance window. This:
   does not by itself grant External Secrets, log streaming, the custom
   package registry, or object-storage entitlements.
 - Disables `multiMain`, clamps the main HPA's effective maximum to 1
-  regardless of a higher configured `n8n_main_hpa_max_replicas`, switches the
-  main Deployment's rollout `strategy` to `Recreate`, and relaxes the main
-  PodDisruptionBudget to `minAvailable = 0` (chart `1.16.0` and newer render
-  no PDB object at all at one replica instead; see "Moving from chart 1.15.0
-  to 1.16.0").
+  regardless of a higher configured `n8n_main_hpa_max_replicas`, and switches
+  the main Deployment's rollout `strategy` to `Recreate`; the chart itself
+  renders no main PodDisruptionBudget at one replica.
 - Interrupts the editor, REST API, and scheduled triggers during any
   maintenance or rollout, since there is exactly one main pod and `Recreate`
   tears it down before starting the replacement. `Recreate` does not
@@ -538,8 +1068,7 @@ for every inspection.
    example's `terraform.tfvars`.
 
    Review the plan: election changes, but the main replica count remains one,
-   strategy remains `Recreate`, the main PDB stays at minimum 0 or absent
-   (chart `1.16.0`+ renders none at one replica), and a managed main HPA
+   strategy remains `Recreate`, the chart still renders no main PDB, and a managed main HPA
    remains min/max 1/1 even if its configured maximum is higher. Apply only
    this stage. Expect editor/API downtime; the environment changes also roll
    workers and webhook processors.
@@ -556,7 +1085,7 @@ for every inspection.
 3. **Increase replicas in a separately reviewed apply.** Keep
    `n8n_main_leader_election_enabled = true` and raise the selected minimum or
    fixed count to two or more. This restores the chart-default main rollout
-   strategy and PDB minimum 1; a managed HPA uses its configured maximum again.
+   strategy and the chart's `minAvailable: 1` PDB floor; a managed HPA uses its configured maximum again.
    Confirm all surviving and newly started mains have election enabled, one
    leader is active, HTTPS and queue execution work, and the final plan has no
    unexpected changes before resuming production work.
@@ -645,16 +1174,17 @@ earlier commit of this unreleased module; a fresh apply is not affected.
 
 Later applies on the new chart have no such effect.
 
-### Pausing worker autoscaling (chart 1.13.0 and later)
+### Pausing worker autoscaling
 
-Pause needs chart `1.13.0` or newer. Charts before `1.12.0` ignore the key.
-Chart `1.12.0` reads it but still sets the worker replica count on every Helm
-upgrade, so a later apply while paused overrides the held count.
-`check.worker_keda_pause_requires_a_supported_chart` warns at plan time for
-an older chart from the default repository. This includes
-`examples/worker-pools`' `1.11.0-preview.workerpools.1` pin. Only the default
-worker Deployment is paused: `n8n_worker_pools` pools keep scaling on their
-own `ScaledObject`s.
+Pause needs chart `1.13.0` or newer: charts before `1.12.0` ignore the key
+entirely, and `1.12.0` reads it but still sets the worker replica count on
+every Helm upgrade, so a later apply while paused overrides the held count.
+`n8n_chart_version`'s own major-2 floor (see "Moving from chart 1.x to 2.0"
+above) puts every chart this module accepts well past `1.13.0`, so that
+floor cannot be missed by any valid configuration any more; the module no
+longer carries a plan-time check for it. Only the default worker Deployment
+is paused: `n8n_worker_pools` pools keep scaling on their own
+`ScaledObject`s.
 
 `n8n_worker_keda_pause = true` maps to the chart's `keda.worker.pause` and
 annotates the worker `ScaledObject` with `autoscaling.keda.sh/paused=true`, so
@@ -1033,12 +1563,10 @@ On an existing deployment, one apply that sets
 To keep that window safe, switch when load is low. To stop KEDA from adding
 default workers during the switch, set `n8n_worker_keda_pause = true` in a
 separate apply first, and set it back to `false` after the switch. That
-input pauses only the default worker Deployment, not `n8n_worker_pools`,
-and needs `n8n_chart_version` 1.13.0 or newer (the default is 1.16.0).
-Older charts ignore the pause, and chart 1.12.0 overwrites the held worker
-count on every Helm upgrade, including the switch itself
-(`check.worker_keda_pause_requires_a_supported_chart` warns). On an older
-chart, rely on switching when load is low.
+input pauses only the default worker Deployment, not `n8n_worker_pools`.
+The default `n8n_chart_version`, `2.0.0`, is well past the `1.13.0` floor
+pause needs (see "Pausing worker autoscaling" above); on an older,
+unaccepted chart pin it would not apply at all.
 
 To switch without a credential change during the switch, follow these steps:
 

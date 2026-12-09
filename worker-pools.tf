@@ -18,6 +18,14 @@
 # the chart's, and a pool here is always a pool, whereas a chart worker group
 # without a poolName is just an extra unlabelled worker deployment.
 #
+# preview/worker-pools predates chart 2.0's env.shared/env.worker/envFrom
+# model (decisions/0012-env-as-per-component-maps.md) and has not been
+# rebased onto it: there is no chart build anywhere that both renders
+# queueMode.workerGroups and understands the env values this module always
+# sends, so this example cannot currently be deployed (see
+# examples/worker-pools/README.md). Kept, rather than removed, so the shape
+# is ready the moment upstream rebases that branch.
+#
 # Requires a chart version whose queueMode.workerGroups exists. n8n-hosting's
 # own release-please cuts numbered releases from main independently of the
 # preview/worker-pools branch that carries the feature, so no numbered
@@ -26,16 +34,23 @@
 # release cut from main can never prove the feature is present.
 # Until n8n-io/n8n-hosting#189 merges to main and a numbered release
 # actually carries it, only a worker-pools preview build (a prerelease whose
-# identifier names the feature, e.g. 1.11.0-preview.workerpools.1) passes
-# automatically, or a build the caller attests with n8n_worker_pools_chart_verified
-# (see that variable and locals.n8n_chart_renders_worker_pools below).
-# n8n-io/n8n-hosting#191 registered a `Preview chart` GitHub Action on that
-# repo's main branch that packages preview/worker-pools and publishes an
-# official prerelease build to oci://ghcr.io/n8n-io/n8n-helm-chart (this
-# module's default n8n_chart_repository) once someone with write access to
-# that repo dispatches it against preview/worker-pools. See n8n_chart_version
-# and the two checks at the bottom of this file, and
-# examples/worker-pools/README.md for the exact command and a
+# identifier names the feature, e.g. 2.0.0-preview.workerpools.1, once one
+# exists) passes automatically, or a build the caller attests with
+# n8n_worker_pools_chart_verified (see that variable and
+# locals.n8n_chart_renders_worker_pools below). Either way it must also be
+# chart major 2 or higher: the module's own n8n_chart_version validation
+# (variables.tf) requires that for every deployment, since a chart 1.x
+# silently ignores the env.shared/env.worker values this module sends and
+# n8n would start misconfigured. n8n-io/n8n-hosting#191 registered a
+# `Preview chart` GitHub Action on that repo's main branch that packages
+# preview/worker-pools and publishes an official prerelease build to
+# oci://ghcr.io/n8n-io/n8n-helm-chart (this module's default
+# n8n_chart_repository) once someone with write access to that repo
+# dispatches it against preview/worker-pools -- but every build it can
+# publish today still predates chart 2.0's env model and fails the module's
+# own chart-major-2 validation before this feature's own guard is even
+# reached. See n8n_chart_version and the two checks at the bottom of this
+# file, and examples/worker-pools/README.md for the exact command and a
 # private-mirror fallback.
 
 locals {
@@ -53,18 +68,21 @@ locals {
   # a private mirror serving a numbered build of the feature branch. Only a
   # prerelease whose SemVer 2 "-" identifier names the feature (contains
   # "workerpools", the naming n8n-hosting's Preview chart action publishes,
-  # e.g. 1.11.0-preview.workerpools.1) passes automatically. A generic
-  # prerelease ("1.12.0-rc.1", cut from main) ships under the same scheme as
+  # e.g. 2.0.0-preview.workerpools.1) passes automatically. A generic
+  # prerelease ("2.1.0-rc.1", cut from main) ships under the same scheme as
   # a numbered release and proves nothing about the feature, so it needs the
   # same attestation. n8n_chart_version's own validation also allows an
-  # optional "+buildmetadata" suffix (e.g. "1.11.0+build.5"); Helm ignores
+  # optional "+buildmetadata" suffix (e.g. "2.0.0+build.5"); Helm ignores
   # build metadata when resolving a chart from an HTTPS/OCI repository, so
-  # that string can resolve to plain "1.11.0" -- the exact silent no-render
+  # that string can resolve to plain "2.0.0" -- the exact silent no-render
   # case this guard exists to stop, which is why the match is anchored on the
-  # "-" separator and not on "fails a strict X.Y.Z match". Replace this whole
-  # local with a real floor and a numeric compare once n8n-io/n8n-hosting#189
-  # merges to main and a numbered release carries the feature;
-  # n8n_worker_pools_chart_verified can retire at the same time.
+  # "-" separator and not on "fails a strict X.Y.Z match". This local, and the
+  # separate chart-major-2 validation on n8n_chart_version (variables.tf), are
+  # both required: neither alone proves the chart renders this feature on the
+  # chart 2.0 env model. Replace this whole local with a real floor and a
+  # numeric compare once n8n-io/n8n-hosting#189 merges to main and a numbered
+  # release carries the feature; n8n_worker_pools_chart_verified can retire
+  # at the same time.
   n8n_chart_renders_worker_pools = (
     can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9A-Za-z.-]*workerpools", var.n8n_chart_version)) ||
     var.n8n_worker_pools_chart_verified
@@ -103,8 +121,24 @@ locals {
       name     = p.name
       poolName = p.name
 
-      concurrency = coalesce(p.concurrency, var.n8n_worker_concurrency)
-      extraEnv    = p.extra_env
+      # queueMode.workerGroups lives only on the chart's separate
+      # preview/worker-pools branch (n8n-io/n8n-hosting#189), which predates
+      # chart 2.0's env.shared/env.worker/envFrom model
+      # (decisions/0012-env-as-per-component-maps.md) and has not been
+      # rebased onto it; the module's own n8n_chart_version validation
+      # (variables.tf) requires chart major 2 or higher for every
+      # deployment, so no chart that actually renders this key exists today
+      # (see worker-pools.tf's file header and examples/worker-pools/README.md).
+      # Verified directly against the published pre-2.0 preview build
+      # (oci://ghcr.io/n8n-io/n8n-helm-chart/n8n:1.11.0-preview.workerpools.1):
+      # templates/_worker.tpl renders `with $group.extraEnv { toYaml . }`, a
+      # raw Kubernetes env list, not a chart-2.0-style env map. p.extra_env
+      # is already list(object({name, value})), that exact shape, so it is
+      # left unconverted rather than guessed at (unlike n8n_worker_extra_env's
+      # env.worker, which chart 2.0 does define). Re-verify once
+      # preview/worker-pools merges onto the 2.0 line and a chart 2.x build
+      # can actually be rendered against.
+      extraEnv = p.extra_env
 
       resources = {
         requests = {
@@ -138,19 +172,20 @@ locals {
 }
 
 # ── Guards ───────────────────────────────────────────────────────────────────
-# Both of these exist because the failure they catch is silent in every other
-# place it could be caught. A chart that predates queueMode.workerGroups has no
-# additionalProperties: false on queueMode, so Helm accepts the key, renders
-# nothing for it, and the release succeeds: N8N_WORKER_POOLS_ENABLED lands on
-# every pod, no pool Deployment or ScaledObject exists, and every project
-# pinned to a pool quietly runs on the default queue. Mocked plan-time tests
-# cannot see any of that, and neither can a real plan; only counting the
-# rendered Deployments after apply can (tests/scripts/verify-worker-pools.sh).
+# A stock chart 2.x has no queueMode.workerGroups, and its values.schema.json
+# sets additionalProperties: false on queueMode, so Helm rejects the key and
+# the apply fails at render time. A chart 1.x (no such schema) would instead
+# accept the key and render nothing for it, the silent case, but
+# n8n_chart_version's own validation (variables.tf) already rejects 1.x. The
+# chart pairing below turns the remaining loud render failure into a plan-time
+# error that names the supported way forward. Mocked plan-time tests cannot
+# see whether a chart renders the pools; only counting the rendered
+# Deployments after apply can (tests/scripts/verify-worker-pools.sh).
 #
 # The chart pairing is a hard stop, enforced as a precondition on
 # helm_release.n8n (n8n.tf) because it is a property of that resource and
-# because letting the apply proceed past a warning is exactly the silent
-# outcome described above. A worker-pools preview version is exempt
+# because a plan-time error is clearer than a Helm schema failure during
+# apply. A worker-pools preview version is exempt
 # automatically, which is how the official preview build (see the top of
 # this file and examples/worker-pools/README.md) is installed while no
 # release carries the feature; any other version passes only if the caller
@@ -172,15 +207,14 @@ locals {
     "n8n_worker_pools declares ${length(var.n8n_worker_pools)} pool(s) but n8n_chart_version = \"${var.n8n_chart_version}\" ",
     "is not a worker-pools preview build and n8n_worker_pools_chart_verified does not attest it, and no numbered ",
     "n8n-hosting release carries queueMode.workerGroups yet: the feature (n8n-io/n8n-hosting#189) is ",
-    "merged only to the chart's preview/worker-pools branch. That chart accepts the key and renders ",
-    "nothing for it, so the release would apply cleanly with N8N_WORKER_POOLS_ENABLED switched on and no ",
-    "pool Deployment or ScaledObject behind it, and every project pinned to a pool would run on the ",
-    "default queue. Pin n8n_chart_version to a preview build that carries the feature (a prerelease whose ",
-    "identifier contains \"workerpools\" is taken at your word, e.g. the official preview build ",
-    "1.11.0-preview.workerpools.1 published to oci://ghcr.io/n8n-io/n8n-helm-chart via n8n-io/n8n-hosting's ",
-    "Preview chart GitHub Action; see examples/worker-pools/README.md), set ",
-    "n8n_worker_pools_chart_verified = true if this version is a private mirror you have already ",
-    "confirmed renders queueMode.workerGroups, or remove the pools.",
+    "merged only to the chart's preview/worker-pools branch, which predates chart 2.0's env.shared/env.worker ",
+    "model and has not been rebased onto it, so no chart build renders this key on a chart the module's own ",
+    "n8n_chart_version validation (major 2 or higher) accepts. A stock chart 2.x rejects the key in its ",
+    "values schema, so the apply would fail at Helm render time. Pin n8n_chart_version to a chart 2.x preview build that carries the feature (a prerelease ",
+    "whose identifier contains \"workerpools\" is taken at your word, e.g. 2.0.0-preview.workerpools.1 once ",
+    "one is published via n8n-io/n8n-hosting's Preview chart GitHub Action; see examples/worker-pools/README.md), ",
+    "set n8n_worker_pools_chart_verified = true if this version is a private mirror you have already ",
+    "confirmed renders queueMode.workerGroups on the chart 2.0 env model, or remove the pools.",
   ])
 }
 

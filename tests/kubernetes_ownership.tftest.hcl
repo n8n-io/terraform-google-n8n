@@ -1,8 +1,9 @@
 # Plan-time tests for the section 8 namespace, Kubernetes Secret, and
 # Workload Identity ownership: count-gating the namespace (create_namespace),
-# every existing-Secret reference (license, core, PostgreSQL, Redis, GCS), the
-# core-Secret/separate-license-Secret contract, and the effective Workload
-# Identity binding for managed and existing GKE/namespace combinations.
+# every existing-Secret reference (license, core, PostgreSQL, Redis, GCS),
+# core-Secret and license-Secret ownership independence, and the effective
+# Workload Identity binding for managed and existing GKE/namespace
+# combinations.
 
 # mock_data "google_container_cluster" defaults to a compatible cluster
 # (VPC-native, Workload Identity enabled); the existing-GKE cross-project
@@ -232,9 +233,9 @@ run "license_cert_secret_ref_creates_no_managed_secret" {
 
   assert {
     condition = (
-      local.n8n_license_cert_env[0].name == "N8N_LICENSE_CERT" &&
-      local.n8n_license_cert_env[0].valueFrom.secretKeyRef.name == "platform-n8n-license-cert" &&
-      local.n8n_license_cert_env[0].valueFrom.secretKeyRef.key == "cert"
+      contains(keys(local.n8n_license_cert_env), "N8N_LICENSE_CERT") &&
+      local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.name == "platform-n8n-license-cert" &&
+      local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.key == "cert"
     )
     error_message = "local.n8n_license_cert_env's single entry must be N8N_LICENSE_CERT sourced from n8n_license_cert_secret_ref via secretKeyRef."
   }
@@ -377,7 +378,7 @@ run "accepts_dotted_license_cert_secret_ref_name" {
   }
 
   assert {
-    condition     = local.n8n_license_cert_env[0].valueFrom.secretKeyRef.name == "n8n.license-cert" && local.n8n_license_cert_env[0].valueFrom.secretKeyRef.key == "tls.cert"
+    condition     = local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.name == "n8n.license-cert" && local.n8n_license_cert_env["N8N_LICENSE_CERT"].secretKeyRef.key == "tls.cert"
     error_message = "A valid dotted Secret name and key must pass validation and render as-is."
   }
 }
@@ -431,6 +432,37 @@ run "existing_core_secret_accepts_license_cert_secret_ref" {
   }
 }
 
+# A caller's existing_n8n_core_secret_name must not literally collide with
+# the hardcoded name kubernetes_secret.n8n_license uses on the direct-key
+# license path (n8n.tf): Kubernetes would reject creating a Secret whose
+# name already exists.
+run "existing_core_secret_rejects_license_secret_name_collision_with_direct_key" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "n8n-license-secret"
+    # n8n_license_key keeps the fixture default (a direct key), the only
+    # path that creates kubernetes_secret.n8n_license under that name.
+  }
+
+  expect_failures = [var.existing_n8n_core_secret_name]
+}
+
+run "existing_core_secret_accepts_license_secret_name_without_direct_key" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "n8n-license-secret"
+    n8n_license_key               = null
+    n8n_license_key_secret_ref    = { name = "n8n-license" }
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n_license) == 0
+    error_message = "A non-direct-key license path must not create kubernetes_secret.n8n_license at all, so no name collision with existing_n8n_core_secret_name can occur."
+  }
+}
+
 # ── Core Secret reference ─────────────────────────────────────────────────────
 
 run "existing_core_secret_creates_no_managed_secret_or_key" {
@@ -460,7 +492,7 @@ run "existing_core_secret_creates_no_managed_secret_or_key" {
   }
 }
 
-run "existing_core_secret_without_license_secret_ref_fails_validation" {
+run "existing_core_secret_with_direct_license_key_plans_cleanly" {
   command = plan
 
   variables {
@@ -468,7 +500,20 @@ run "existing_core_secret_without_license_secret_ref_fails_validation" {
     # n8n_license_key_secret_ref intentionally unset; n8n_license_key (default var) still set.
   }
 
-  expect_failures = [var.existing_n8n_core_secret_name]
+  assert {
+    condition     = length(kubernetes_secret.n8n) == 0
+    error_message = "An existing core Secret must not create the module-managed core Secret."
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n_license) == 1
+    error_message = "A direct n8n_license_key must still create its own managed license Secret when the caller owns the core Secret; the two are independent."
+  }
+
+  assert {
+    condition     = local.effective_license_secret_name == "n8n-license-secret"
+    error_message = "The effective license Secret name must point at the managed Secret even with an existing core Secret."
+  }
 }
 
 # ── Direct encryption-key continuity ──────────────────────────────────────────
@@ -484,6 +529,18 @@ run "default_generates_encryption_key" {
   assert {
     condition     = contains(keys(kubernetes_secret.n8n[0].data), "N8N_ENCRYPTION_KEY")
     error_message = "The managed core Secret must carry a generated encryption key."
+  }
+
+  # Rollback compatibility with chart 1.x: chart 2.0 ignores these keys, but
+  # a chart 1.x pod that starts during the upgrade reads all three as
+  # required keys from this Terraform-owned Secret.
+  assert {
+    condition = (
+      kubernetes_secret.n8n[0].data["N8N_HOST"] == "n8n.test.example.com" &&
+      kubernetes_secret.n8n[0].data["N8N_PORT"] == "5678" &&
+      kubernetes_secret.n8n[0].data["N8N_PROTOCOL"] == "http"
+    )
+    error_message = "The managed core Secret must keep N8N_HOST, N8N_PORT and N8N_PROTOCOL with their pre-2.0 values so chart 1.x pods can still start during the upgrade."
   }
 }
 
@@ -654,13 +711,12 @@ run "workload_identity_uses_effective_pool_for_existing_gke" {
 }
 
 # ── Canonical editor and webhook URLs (section 19) ──────────────────────────
-# The rendered config.extraEnv N8N_WEBHOOK_URL/WEBHOOK_URL/N8N_EDITOR_BASE_URL
-# entries live inside helm_release.n8n.values (unknown at plan time under the
-# mock provider - see AGENTS.md's known mock-provider limitations), so these
-# assert directly on local.effective_webhook_url, on
-# local.n8n_webhook_url_env (the exact webhook list n8n.tf's extraEnv block
-# splices in), and on n8n_fqdn/n8n_webhook_url themselves. End-to-end wiring
-# is covered by tests/scripts/check-n8n-chart.sh.
+# N8N_WEBHOOK_URL/editor.url live inside helm_release.n8n.values (unknown at
+# plan time under the mock provider - see AGENTS.md's known mock-provider
+# limitations), so these assert directly on local.effective_webhook_url, on
+# local.n8n_legacy_webhook_url_env (the only env.shared fragment the module
+# still sends directly), and on n8n_fqdn/n8n_webhook_url/n8n_editor_url
+# themselves. End-to-end wiring is covered by tests/scripts/check-n8n-chart.sh.
 
 run "webhook_url_defaults_to_canonical_fqdn" {
   command = plan
@@ -748,9 +804,9 @@ run "webhook_url_accepts_path" {
 # added N8N_WEBHOOK_URL. Older images build webhook URLs from it, so the module
 # drops the legacy name only when the tags prove the image is current and sends
 # it whenever they cannot (local.n8n_needs_legacy_webhook_url_env). Ported from
-# terraform-aws-n8n#160. List assertions compare a joined string, not the list
-# itself, because a list/object `==` between differently typed expressions
-# fails silently (see AGENTS.md).
+# terraform-aws-n8n#160. Map-key assertions, not list ones: the chart renders
+# N8N_WEBHOOK_URL itself from webhook.url, so the map is empty unless the
+# image needs the legacy name.
 
 run "legacy_webhook_url_omitted_for_chart_default_image" {
   command = plan
@@ -761,8 +817,8 @@ run "legacy_webhook_url_omitted_for_chart_default_image" {
   }
 
   assert {
-    condition     = join(",", [for e in local.n8n_webhook_url_env : "${e.name}=${e.value}"]) == "N8N_WEBHOOK_URL=https://n8n.test.example.com"
-    error_message = "At the defaults, config.extraEnv must carry N8N_WEBHOOK_URL alone."
+    condition     = length(keys(local.n8n_legacy_webhook_url_env)) == 0
+    error_message = "At the defaults, the legacy env fragment must be empty; the chart renders N8N_WEBHOOK_URL from webhook.url."
   }
 }
 
@@ -777,6 +833,11 @@ run "legacy_webhook_url_omitted_from_2_30_0" {
     condition     = !local.n8n_needs_legacy_webhook_url_env
     error_message = "n8n 2.30.0 reads N8N_WEBHOOK_URL and must not receive the deprecated WEBHOOK_URL."
   }
+
+  # This also pins an n8n version below 3.0, which chart 2.x cannot run, so
+  # the image-version precondition on helm_release.n8n fails the plan as
+  # well; the assert above still pins the WEBHOOK_URL version logic.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_before_2_30_0" {
@@ -793,9 +854,12 @@ run "legacy_webhook_url_emitted_before_2_30_0" {
   }
 
   assert {
-    condition     = join(",", [for e in local.n8n_webhook_url_env : "${e.name}=${e.value}"]) == "N8N_WEBHOOK_URL=https://hooks.example.com,WEBHOOK_URL=https://hooks.example.com"
-    error_message = "For a pre-2.30.0 image, config.extraEnv must carry WEBHOOK_URL with the same value as N8N_WEBHOOK_URL."
+    condition     = length(keys(local.n8n_legacy_webhook_url_env)) == 1 && local.n8n_legacy_webhook_url_env["WEBHOOK_URL"] == "https://hooks.example.com"
+    error_message = "For a pre-2.30.0 image, the legacy env fragment must carry WEBHOOK_URL with the effective webhook URL."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_for_n8n_1_x" {
@@ -811,6 +875,9 @@ run "legacy_webhook_url_emitted_for_n8n_1_x" {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "n8n 1.x predates N8N_WEBHOOK_URL, so the module must emit WEBHOOK_URL."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_emitted_for_floating_upstream_tag" {
@@ -842,6 +909,9 @@ run "legacy_webhook_url_uses_runner_tag_for_custom_image_tag" {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "A custom tag with no version must fall back to n8n_task_runner_image_tag's version (2.27.4, pre-2.30.0)."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 # cubic on #13: "2.30.mypackages" carries no full version, so it must not count
@@ -859,6 +929,9 @@ run "legacy_webhook_url_ignores_tag_without_a_numeric_patch" {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "A tag without a numeric patch (2.30.mypackages) must not prove n8n 2.30.0; the 2.27.4 runner tag must decide, so WEBHOOK_URL is emitted."
   }
+
+  # See the comment on legacy_webhook_url_omitted_from_2_30_0 above.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
@@ -874,6 +947,11 @@ run "legacy_webhook_url_uses_current_runner_tag_for_custom_image_tag" {
     condition     = !local.n8n_needs_legacy_webhook_url_env
     error_message = "A custom image whose runner tag is 2.30.0 or newer must not receive the deprecated WEBHOOK_URL."
   }
+
+  # 2.41.4 is still below the n8n 3.x floor chart 2.x needs, so this also
+  # fails helm_release.n8n's image-version precondition; the assert above
+  # still pins the WEBHOOK_URL version logic.
+  expect_failures = [helm_release.n8n]
 }
 
 run "legacy_webhook_url_ignores_runner_tag_when_image_tag_is_null" {
@@ -908,45 +986,6 @@ run "legacy_webhook_url_ignores_runner_tag_with_runners_disabled" {
   }
 }
 
-run "legacy_webhook_url_emitted_for_floating_chart_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "1.11.0"
-  }
-
-  assert {
-    condition     = local.n8n_needs_legacy_webhook_url_env
-    error_message = "Charts 1.4.0 to 1.11.x default to the floating `stable` tag, so a null n8n_image_tag there must emit WEBHOOK_URL."
-  }
-}
-
-run "legacy_webhook_url_emitted_for_chart_0_x_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "0.12.0"
-  }
-
-  assert {
-    condition     = local.n8n_needs_legacy_webhook_url_env
-    error_message = "A null n8n_image_tag counts as current only at chart 1.12.0 or newer, so a 0.x chart with minor 12 must still emit WEBHOOK_URL."
-  }
-}
-
-run "legacy_webhook_url_omitted_from_chart_1_12_0_default" {
-  command = plan
-
-  variables {
-    n8n_chart_version = "1.12.0"
-  }
-
-  assert {
-    condition     = !local.n8n_needs_legacy_webhook_url_env
-    error_message = "Chart 1.12.0 defaults to n8n 2.39.6, so a null n8n_image_tag there must not emit WEBHOOK_URL."
-  }
-}
-
 run "legacy_webhook_url_emitted_for_custom_chart_repository_default" {
   command = plan
 
@@ -957,5 +996,41 @@ run "legacy_webhook_url_emitted_for_custom_chart_repository_default" {
   assert {
     condition     = local.n8n_needs_legacy_webhook_url_env
     error_message = "A custom chart repository's default appVersion cannot be verified, so a null n8n_image_tag there must emit WEBHOOK_URL."
+  }
+}
+
+# Chart 2.0 removed taskRunners.authToken.value (values.schema.json); the
+# token Secret is independent of every other Secret-ownership toggle, unlike
+# the (now-retired) literal that briefly rode inside the core Secret's values.
+run "task_runner_token_secret_is_independent_of_task_runners_toggle" {
+  command = plan
+
+  variables {
+    n8n_task_runners_enabled = false
+  }
+
+  assert {
+    condition     = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    error_message = "kubernetes_secret_v1.n8n_task_runner_token must always be created, regardless of n8n_task_runners_enabled: the chart only ever reads the token through taskRunners.authToken.existingSecret."
+  }
+
+  assert {
+    condition     = contains(keys(kubernetes_secret_v1.n8n_task_runner_token.data), "N8N_RUNNERS_AUTH_TOKEN")
+    error_message = "kubernetes_secret_v1.n8n_task_runner_token must carry N8N_RUNNERS_AUTH_TOKEN."
+  }
+}
+
+run "task_runner_token_secret_survives_caller_managed_core_secrets" {
+  command = plan
+
+  variables {
+    existing_n8n_core_secret_name = "existing-core-secrets"
+    n8n_license_key               = null
+    n8n_license_key_secret_ref    = { name = "caller-license", key = "key" }
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n) == 0 && kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    error_message = "The task runner token Secret must still be created when the caller owns the core Secret: it never depends on kubernetes_secret.n8n."
   }
 }

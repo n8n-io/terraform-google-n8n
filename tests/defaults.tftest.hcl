@@ -14,7 +14,7 @@
 #     whose effect lands inside the n8n Helm release. The Helm values blob is a
 #     JSON-encoded string that depends on kubernetes_namespace (unknown at plan
 #     time under the mock provider), so those inputs are asserted at the
-#     variable layer; their wiring into config.extraEnv is covered by a real
+#     variable layer; their wiring into env.shared is covered by a real
 #     terraform plan from an example root.
 
 mock_provider "google" {}
@@ -96,6 +96,11 @@ run "defaults_produce_valid_plan" {
   assert {
     condition     = !strcontains(output.kubectl_config_command, "--internal-ip")
     error_message = "kubectl_config_command must not add --internal-ip by default (public control-plane endpoint)."
+  }
+
+  assert {
+    condition     = var.n8n_chart_version == "2.0.0"
+    error_message = "n8n_chart_version should default to 2.0.0 (chart 2.0's env.shared/env.worker values contract)."
   }
 }
 
@@ -449,7 +454,7 @@ run "custom_namespace_propagates_to_workload_identity" {
 # corrected defaults and the validators that prevent the regression. The Helm
 # values blob itself is unknown at plan time under the helm mock provider, so
 # we assert at the variable contract level - n8n.tf wires both vars through
-# verbatim into the extraEnv list.
+# verbatim into the env.shared map.
 
 run "log_defaults" {
   command = plan
@@ -506,7 +511,7 @@ run "log_output_accepts_console_and_file_combination" {
 # Both toggles map straight to n8n env vars and default to false so the env var
 # is omitted (n8n's own default applies). The Helm values blob is unknown at
 # plan time under the mock provider, so we assert at the variable contract
-# level; that the entries land in config.extraEnv is verified by a real
+# level; that the entries land in env.shared is verified by a real
 # terraform plan from an example root.
 
 run "community_package_toggles_default_false" {
@@ -545,8 +550,8 @@ run "community_package_toggles_accept_true" {
 # ── OpenTelemetry tracing toggles ─────────────────────────────────────────────
 # n8n_otel_enabled is the master switch (default false, contractually).
 # Each tuning variable defaults to null so that, when n8n_otel_enabled is
-# false, the whole config.extraEnv OTEL block collapses to []. The actual
-# extraEnv list lives inside helm_release.n8n.values (a JSON-encoded string)
+# false, the whole env.shared OTEL block collapses to omitted keys. The
+# actual env map lives inside helm_release.n8n.values (a JSON-encoded string)
 # and is awkward to inspect in plan-time tests; we assert at the variable
 # contract layer, plus we keep a regression guard that the master toggle's
 # default is false.
@@ -681,7 +686,7 @@ run "otel_tuning_set_with_master_on_plans_cleanly" {
 # Both toggles default to true (feature enabled, no env var set). When disabled
 # (false), they inject N8N_TEMPLATES_ENABLED=false or N8N_PERSONALIZATION_ENABLED=false.
 # The Helm values blob is unknown at plan time under the mock provider, so we
-# assert at the variable contract level; that the entries land in config.extraEnv
+# assert at the variable contract level; that the entries land in env.shared
 # is verified by a real terraform plan from an example root.
 
 run "feature_toggles_default_enabled" {
@@ -722,7 +727,7 @@ run "feature_toggles_accept_false" {
 # destinations list is typed `any` (webhook/syslog/sentry shapes differ) and is
 # JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS only when the master switch
 # is on. The Helm values blob is unknown at plan time under the mock provider,
-# so we assert at the variable contract level; the wiring into config.extraEnv
+# so we assert at the variable contract level; the wiring into env.shared
 # is verified by a real terraform plan.
 
 run "log_streaming_defaults_off" {
@@ -819,10 +824,163 @@ run "log_streaming_full_opt_in_plans_cleanly" {
   }
 }
 
+# ── Secret references for credential-bearing env values ──────────────────────
+# A literal env.shared value lands in the chart's env ConfigMap; a
+# secretKeyRef value does not. helm_release.values is unknown at plan under
+# mocks, so these runs assert the env fragments the module merges into
+# env.shared (local.n8n_otel_headers_secret_env,
+# local.n8n_log_streaming_destinations_secret_env).
+
+run "secret_ref_env_fragments_empty_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(local.n8n_otel_headers_secret_env) == 0 && length(local.n8n_log_streaming_destinations_secret_env) == 0
+    error_message = "Neither secret-reference env fragment may render anything by default."
+  }
+}
+
+run "otel_headers_secret_ref_renders_a_secret_key_ref" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  assert {
+    condition = (
+      local.n8n_otel_headers_secret_env["N8N_OTEL_EXPORTER_OTLP_HEADERS"].secretKeyRef.name == "n8n-otel-headers" &&
+      local.n8n_otel_headers_secret_env["N8N_OTEL_EXPORTER_OTLP_HEADERS"].secretKeyRef.key == "headers"
+    )
+    error_message = "n8n_otel_exporter_otlp_headers_secret_ref must render N8N_OTEL_EXPORTER_OTLP_HEADERS as a secretKeyRef, with key defaulting to \"headers\"."
+  }
+}
+
+run "otel_headers_literal_and_secret_ref_are_mutually_exclusive" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers            = "authorization=Bearer not-real"
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_rejects_invalid_secret_name" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "Not_A_Valid_Name" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_rejects_invalid_key" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers", key = "..headers" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_with_master_off_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = false
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  assert {
+    condition     = length(local.n8n_otel_headers_secret_env) == 0
+    error_message = "With n8n_otel_enabled = false, the OTLP headers reference must not reach env.shared."
+  }
+
+  expect_failures = [check.otel_tuning_requires_master_switch]
+}
+
+run "log_streaming_destinations_secret_ref_renders_a_secret_key_ref" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming", key = "json" }
+  }
+
+  assert {
+    condition = (
+      local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.name == "n8n-log-streaming" &&
+      local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.key == "json"
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref must render N8N_LOG_STREAMING_DESTINATIONS as a secretKeyRef with the given key."
+  }
+}
+
+run "log_streaming_destinations_secret_ref_key_defaults_to_destinations" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  assert {
+    condition     = local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.key == "destinations"
+    error_message = "n8n_log_streaming_destinations_secret_ref.key must default to \"destinations\"."
+  }
+}
+
+run "log_streaming_literal_and_secret_ref_are_mutually_exclusive" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations            = [{ type = "sentry", label = "Errors" }]
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_destinations_secret_ref_rejects_invalid_secret_name" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "-bad-" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_destinations_secret_ref_with_master_off_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = false
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  assert {
+    condition     = length(local.n8n_log_streaming_destinations_secret_env) == 0
+    error_message = "With n8n_log_streaming_managed_by_env = false, the destinations reference must not reach env.shared."
+  }
+
+  expect_failures = [check.log_streaming_destinations_require_managed_by_env]
+}
+
 # ── n8n_extra_env ────────────────────────────────────────────────────────────
 # Asserted at the variable-contract level: defaults, accepted shape, and the
 # validation guards (non-empty name, no duplicates, no collision with
-# module-managed env vars). End-to-end wiring into config.extraEnv can't be
+# module-managed env vars). End-to-end wiring into env.shared can't be
 # checked here: helm_release.values depends on kubernetes_namespace (unknown at
 # plan time). Verify the wiring with a real terraform plan.
 
@@ -858,6 +1016,11 @@ run "extra_env_accepts_valid_entries" {
   assert {
     condition     = var.n8n_extra_env[0].value == "de"
     error_message = "n8n_extra_env entry value should propagate correctly."
+  }
+
+  assert {
+    condition     = length(keys(local.n8n_extra_env_map)) == 2 && lookup(local.n8n_extra_env_map, "N8N_DEFAULT_LOCALE", null) == "de" && lookup(local.n8n_extra_env_map, "N8N_PAYLOAD_SIZE_MAX", null) == "32"
+    error_message = "local.n8n_extra_env_map must merge n8n_extra_env entries into a name->value map for env.shared."
   }
 }
 
@@ -953,9 +1116,9 @@ run "extra_env_rejects_log_streaming_managed_name" {
 }
 
 # Prefix-family guards: connection and license vars the chart renders from
-# module values must be rejected, because config.extraEnv is appended last and
-# Kubernetes resolves duplicate env names last-wins - an override here would
-# silently repoint the DB, the Redis queue, or disable Enterprise.
+# module values must be rejected, because the chart fails the render on a
+# name it already sets itself, and the module's own env.shared merge would
+# otherwise silently override these for the rest.
 run "extra_env_rejects_db_connection_name" {
   command = plan
 
@@ -974,6 +1137,18 @@ run "extra_env_rejects_queue_connection_name" {
   variables {
     n8n_extra_env = [
       { name = "QUEUE_BULL_REDIS_HOST", value = "evil.example.com" },
+    ]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
+run "extra_env_rejects_pruning_name" {
+  command = plan
+
+  variables {
+    n8n_extra_env = [
+      { name = "EXECUTIONS_DATA_PRUNE", value = "false" },
     ]
   }
 
@@ -999,7 +1174,14 @@ run "extra_env_accepts_license_cert_name_without_cert_secret_ref" {
   command = plan
 
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    # A synthetic placeholder, not a real chart: it exists only to satisfy
+    # n8n_worker_pools's own chart-prerelease precondition (locals.tf's
+    # n8n_worker_pools_chart_verified gate) so the pool extra_env assertion
+    # below can run too; no chart build renders queueMode.workerGroups on
+    # the chart 2.0 env model yet (examples/worker-pools's own README). This
+    # run asserts N8N_LICENSE_CERT's reservation state, not any worker-pools
+    # chart behavior.
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_extra_env = [
       { name = "N8N_LICENSE_CERT", value = "caller-managed-cert" },
     ]
@@ -1069,6 +1251,81 @@ run "worker_pools_reject_license_cert_name_with_cert_secret_ref" {
   expect_failures = [var.n8n_worker_pools]
 }
 
+# N8N_CONCURRENCY_PRODUCTION_LIMIT is reserved only while
+# n8n_execution_concurrency_limit is not -1 (locals.tf's
+# n8n_managed_env_names). At the default (-1) the module emits nothing in
+# env.worker, so all three env passthroughs still accept the name.
+run "extra_env_accepts_concurrency_limit_name_at_default" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+        ]
+      },
+    ]
+  }
+
+  assert {
+    condition     = !contains(local.n8n_managed_env_names, "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "N8N_CONCURRENCY_PRODUCTION_LIMIT must not be reserved while n8n_execution_concurrency_limit is -1."
+  }
+}
+
+run "extra_env_rejects_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
+run "worker_extra_env_rejects_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+run "worker_pools_reject_concurrency_limit_name_with_limit_set" {
+  command = plan
+
+  variables {
+    n8n_execution_concurrency_limit = 50
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+        ]
+      },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_pools]
+}
+
 # A genuinely non-managed var that happens to be timezone-related stays allowed:
 # the chart sets TZ (blocked) but not GENERIC_TIMEZONE, so callers can set it.
 run "extra_env_accepts_generic_timezone" {
@@ -1102,16 +1359,99 @@ run "image_tag_accepts_concrete_version" {
   # unknown at plan time under the mock provider (it depends on
   # kubernetes_namespace, which is "(known after apply)"), so the merge()
   # wiring of image.tag into the Helm values cannot be verified here.
-  # To verify end-to-end: run `terraform plan` from examples/small/ with
-  # n8n_image_tag = "2.27.4" and confirm `image.tag` appears in the
-  # helm_release.n8n plan output.
+  # 3.4.1, not an n8n 2.x tag: the default chart (2.0.0) needs n8n 3.x (see
+  # the image_tag_n8n_* precondition tests below). To verify end-to-end: run
+  # `terraform plan` from examples/small/ with n8n_image_tag = "3.4.1" and
+  # confirm `image.tag` appears in the helm_release.n8n plan output.
   variables {
-    n8n_image_tag = "2.27.4"
+    n8n_image_tag = "3.4.1"
   }
 
   assert {
-    condition     = var.n8n_image_tag == "2.27.4"
+    condition     = var.n8n_image_tag == "3.4.1"
     error_message = "n8n_image_tag should accept a concrete version string."
+  }
+}
+
+# ── n8n_image_tag / chart-2.x pairing precondition (helm_release.n8n) ─────────
+# A real Terraform precondition, so a mocked `plan` does exercise it (see the
+# worker_pools precondition tests above/below for the same pattern). Values
+# wiring itself is unknown at plan time under the mock provider.
+
+run "image_tag_null_on_default_chart_plans_cleanly" {
+  command = plan
+
+  # Covered implicitly by every other default-variables test in this suite
+  # (n8n_image_tag is null by default), asserted explicitly here next to the
+  # paired precondition tests: a null tag never reads as a version, so the
+  # chart-pairing precondition can never fail on it.
+  assert {
+    condition     = local.n8n_image_version_core == null
+    error_message = "A null n8n_image_tag should never read as a version."
+  }
+}
+
+run "image_tag_n8n_2x_on_default_chart_fails_precondition" {
+  command = plan
+
+  # The default chart (2.0.0, major 2) needs n8n 3.x; a 2.x tag must fail
+  # helm_release.n8n's precondition instead of planning cleanly against a
+  # main that would stop at startup with a missing runner token.
+  variables {
+    n8n_image_tag = "2.41.4"
+  }
+
+  expect_failures = [helm_release.n8n]
+}
+
+# ── n8n_chart_version ────────────────────────────────────────────────────────
+# The module sends env through chart 2.0's env.shared/env.worker maps, which a
+# chart 1.x ignores, so a 1.x pin must fail at plan rather than start n8n
+# with no configuration.
+run "chart_version_rejects_a_1_x_release" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "1.16.0"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+run "chart_version_rejects_a_1_x_prerelease" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "1.11.0-preview.workerpools.1"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+# The 2.0.0 release candidates do not render the stable 2.0.0 values this
+# module sends, so they are rejected even though they clear the major-2 floor.
+run "chart_version_rejects_a_2_0_0_release_candidate" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.2"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+# Only the 2.0.0 candidates are rejected: a later prerelease such as a
+# worker-pools preview build still plans (its own guard is separate).
+run "chart_version_accepts_a_later_2_x_prerelease" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.1.0-rc.1"
+  }
+
+  assert {
+    condition     = var.n8n_chart_version == "2.1.0-rc.1"
+    error_message = "Only 2.0.0-rc.N is rejected; a later 2.x prerelease must still be accepted."
   }
 }
 
@@ -1267,33 +1607,13 @@ run "common_labels_merge_into_resource_labels" {
   }
 }
 
-# ── Valid scaling inputs (main-topology: replicas, worker concurrency, ────────
-# scaler thresholds, GKE per-zone bounds, boot-disk size) ─────────────────────
+# ── Valid scaling inputs (main-topology: replicas, scaler thresholds, ───────
+# GKE per-zone bounds, boot-disk size) ──────────────────────────────────────
 # Every one of these variables is now non-null, whole-number, and (where an
 # upper/lower pair exists) ordered; see variables.tf / variables_gcp.tf for the
 # validation blocks. These tests exercise the negative/fractional/reversed
 # cases each validation exists to reject, plus one representative valid case
 # per variable to confirm the default/documented values still plan cleanly.
-
-run "worker_concurrency_rejects_fractional" {
-  command = plan
-
-  variables {
-    n8n_worker_concurrency = 2.5
-  }
-
-  expect_failures = [var.n8n_worker_concurrency]
-}
-
-run "worker_concurrency_rejects_zero" {
-  command = plan
-
-  variables {
-    n8n_worker_concurrency = 0
-  }
-
-  expect_failures = [var.n8n_worker_concurrency]
-}
 
 run "main_hpa_replicas_reject_fractional_bounds" {
   command = plan
@@ -1427,85 +1747,6 @@ run "worker_keda_paused_replica_count_warns_when_inert" {
   expect_failures = [check.worker_keda_paused_replica_count_requires_pause]
 }
 
-# keda.worker.pause has no effect on a chart that predates 1.12.0
-# (n8n-hosting#177). examples/worker-pools pins exactly this shape.
-run "worker_keda_pause_warns_on_a_chart_that_predates_it" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported == false
-    error_message = "A 1.11.x preview build must not count as pause-capable, even though its string sorts after 1.1x."
-  }
-
-  expect_failures = [check.worker_keda_pause_requires_a_supported_chart]
-}
-
-# Chart 1.12.0 reads keda.worker.pause but still renders the worker's
-# spec.replicas, so a later Helm upgrade while paused overrides the held count.
-run "worker_keda_pause_warns_on_chart_1_12_0" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.12.0"
-    n8n_worker_keda_pause = true
-  }
-
-  expect_failures = [check.worker_keda_pause_requires_a_supported_chart]
-}
-
-# A preview off the 1.13 line is new enough; the prerelease suffix is ignored.
-run "worker_keda_pause_allowed_on_a_1_13_preview" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "1.13.0-preview.1"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A 1.13.x prerelease must count as pause-capable."
-  }
-}
-
-# A future major is new enough without a minor >= 13.
-run "worker_keda_pause_allowed_on_a_future_major" {
-  command = plan
-
-  variables {
-    n8n_chart_version     = "2.0.0"
-    n8n_worker_keda_pause = true
-  }
-
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A chart major above 1 must count as pause-capable."
-  }
-}
-
-# A custom chart repository's version numbering is not verifiable against
-# upstream, so the guard stays silent there rather than guessing.
-run "worker_keda_pause_allowed_on_a_custom_chart_repository" {
-  command = plan
-
-  variables {
-    n8n_chart_repository  = "oci://registry.example.com/charts"
-    n8n_chart_version     = "1.11.0"
-    n8n_worker_keda_pause = true
-  }
-
-  # No expect_failures: this run must NOT warn.
-  assert {
-    condition     = local.n8n_worker_keda_pause_supported
-    error_message = "A custom chart repository must not trigger the chart-version pause guard."
-  }
-}
-
 # ── Capacity model: main sidecar allowance is chart-version-gated ──────────
 # n8n-hosting#179 renders the task-runner sidecar on main only in standalone
 # mode, shipped in chart 1.12.0 and unchanged through 1.16.0. At the
@@ -1556,7 +1797,7 @@ run "capacity_main_ceiling_includes_task_runner_sidecar_on_unverified_chart" {
   command = plan
 
   variables {
-    n8n_chart_version        = "1.11.0-preview.workerpools.1"
+    n8n_chart_version        = "2.0.0-preview.workerpools.1"
     n8n_task_runners_enabled = true
     n8n_worker_pools         = []
     redis_exporter_enabled   = false
@@ -1995,9 +2236,9 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
   # caller's word, so the precondition passes without
   # n8n_worker_pools_chart_verified.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [
-      { name = "heavy", min_replicas = 1, max_replicas = 4, concurrency = 5 },
+      { name = "heavy", min_replicas = 1, max_replicas = 4, extra_env = [{ name = "N8N_POOL_TUNING", value = "1" }] },
     ]
   }
 
@@ -2009,6 +2250,21 @@ run "worker_pools_with_prerelease_chart_plans_cleanly" {
   assert {
     condition     = var.n8n_worker_pools[0].name == "heavy"
     error_message = "n8n_worker_pools name should propagate correctly."
+  }
+
+  # n8n_chart_version here is a synthetic placeholder, not a real chart: no
+  # chart build at any version renders queueMode.workerGroups on the chart
+  # 2.0 env model yet (examples/worker-pools cannot currently be deployed,
+  # see its README), so "2.0.0-preview.workerpools.1" exists only to
+  # satisfy this module's own major-2 floor and prerelease-trust
+  # precondition at plan time. The shape being asserted below -- a pool's
+  # extra_env reaching queueMode.workerGroups[*].extraEnv as a raw
+  # Kubernetes env list, not a chart-2.0 env map -- is what the module
+  # still targets, verified against the real, pre-2.0 preview chart that
+  # does exist, 1.11.0-preview.workerpools.1 (templates/_worker.tpl).
+  assert {
+    condition     = jsonencode(local.n8n_worker_groups[0].extraEnv) == jsonencode([{ name = "N8N_POOL_TUNING", value = "1" }])
+    error_message = "A pool's extra_env must reach queueMode.workerGroups[*].extraEnv as a raw {name, value} list, matching the chart's real template, not a converted env map."
   }
 }
 
@@ -2097,7 +2353,7 @@ run "worker_pools_accept_scale_to_zero" {
   command = plan
 
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_worker_pools = [
       { name = "itop", min_replicas = 0, max_replicas = 3 },
     ]
@@ -2136,6 +2392,22 @@ run "worker_pools_reject_unsupported_cpu_quantity" {
   }
 
   expect_failures = [var.n8n_worker_pools]
+}
+
+run "worker_extra_env_accepts_valid_entries" {
+  command = plan
+
+  variables {
+    n8n_worker_extra_env = [
+      { name = "N8N_DEFAULT_LOCALE", value = "de" },
+      { name = "N8N_PAYLOAD_SIZE_MAX", value = "32" },
+    ]
+  }
+
+  assert {
+    condition     = length(keys(local.n8n_worker_extra_env_map)) == 2 && lookup(local.n8n_worker_extra_env_map, "N8N_DEFAULT_LOCALE", null) == "de" && lookup(local.n8n_worker_extra_env_map, "N8N_PAYLOAD_SIZE_MAX", null) == "32"
+    error_message = "local.n8n_worker_extra_env_map must merge n8n_worker_extra_env entries into a name->value map for env.worker."
+  }
 }
 
 run "worker_extra_env_rejects_pool_name_var" {
@@ -2243,32 +2515,39 @@ run "worker_pools_old_image_tag_triggers_check_warning" {
   # image predating worker pools is pinned alongside a non-empty
   # n8n_worker_pools. Listed in expect_failures because a triggered `check`
   # block counts as a failure for terraform test even though it does not
-  # block the plan.
+  # block the plan. Also pins an n8n version below 3.0, which chart 2.x
+  # cannot run, so helm_release.n8n's image-version precondition fails the
+  # plan as well.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
     n8n_image_tag     = "2.38.7"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
   }
 
-  expect_failures = [check.worker_pools_require_n8n_2_39]
+  expect_failures = [check.worker_pools_require_n8n_2_39, helm_release.n8n]
 }
 
 run "worker_pools_new_image_tag_plans_cleanly" {
   command = plan
 
+  # 3.4.1 clears both floors at once: n8n >= 2.39.0 for worker pools, and
+  # n8n >= 3.0 for chart 2.x (helm_release.n8n's precondition); no valid
+  # n8n_chart_version can accept a sub-3.0 tag any more, so there is no
+  # version left that clears the 2.39 worker-pools floor while staying
+  # below the chart's own 3.0 floor.
   variables {
-    n8n_chart_version = "1.11.0-preview.workerpools.1"
-    n8n_image_tag     = "2.39.0"
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_image_tag     = "3.4.1"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
   }
 
   assert {
-    condition     = var.n8n_image_tag == "2.39.0"
-    error_message = "n8n_image_tag should accept a version at the worker pools floor."
+    condition     = var.n8n_image_tag == "3.4.1"
+    error_message = "n8n_image_tag should accept a version clearing both the worker-pools and chart-2.x floors."
   }
 }
 
@@ -2283,7 +2562,7 @@ run "worker_pools_with_managed_redis_tls_ca_share_trigger_authentication" {
   # TriggerAuthentication that also sets TLS. helm_release.values is unknown
   # under mocks (AGENTS.md), so assert on the locals it is built from.
   variables {
-    n8n_chart_version                = "1.11.0-preview.workerpools.1"
+    n8n_chart_version                = "2.0.0-preview.workerpools.1"
     redis_transit_encryption_enabled = true
     n8n_worker_pools = [
       { name = "heavy" },
@@ -2319,7 +2598,7 @@ run "worker_pools_with_managed_redis_auth_share_trigger_authentication" {
   # reaches the password through the shared TriggerAuthentication, not
   # through trigger metadata, and still states enableTLS explicitly.
   variables {
-    n8n_chart_version  = "1.11.0-preview.workerpools.1"
+    n8n_chart_version  = "2.0.0-preview.workerpools.1"
     redis_auth_enabled = true
     n8n_worker_pools = [
       { name = "heavy" },
@@ -2350,7 +2629,7 @@ run "worker_pools_with_external_redis_username_only_render_no_trigger_authentica
   # inert on the client), and neither do the pools. Locks in that the pools
   # follow the default worker rather than the old username-in-metadata path.
   variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
+    n8n_chart_version     = "2.0.0-preview.workerpools.1"
     create_redis_instance = false
     redis_host            = "redis.example.internal"
     redis_username        = "n8n"
@@ -2382,7 +2661,7 @@ run "worker_pools_without_keda_fail_validation" {
   # true, and runs the pool Deployment at 1 replica, so a pool's replica
   # bounds would be silently ignored. n8n_worker_pools' validation rejects it.
   variables {
-    n8n_chart_version       = "1.11.0-preview.workerpools.1"
+    n8n_chart_version       = "2.0.0-preview.workerpools.1"
     n8n_worker_keda_enabled = false
     n8n_worker_pools = [
       { name = "heavy", min_replicas = 2, max_replicas = 6 },
@@ -2399,7 +2678,7 @@ run "worker_pools_with_generic_prerelease_chart_fails_precondition" {
   # ships under the same scheme as a numbered release and proves nothing about
   # queueMode.workerGroups, so it needs n8n_worker_pools_chart_verified too.
   variables {
-    n8n_chart_version = "1.12.0-rc.1"
+    n8n_chart_version = "2.1.0-rc.1"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
@@ -2411,9 +2690,9 @@ run "worker_pools_with_generic_prerelease_chart_fails_precondition" {
 run "worker_pools_with_build_metadata_chart_fails_precondition" {
   command = plan
 
-  # "+build" metadata is not a prerelease: Helm resolves it to plain 1.11.0.
+  # "+build" metadata is not a prerelease: Helm resolves it to plain 2.0.0.
   variables {
-    n8n_chart_version = "1.11.0+build.5"
+    n8n_chart_version = "2.0.0+build.5"
     n8n_worker_pools = [
       { name = "heavy" },
     ]
@@ -2429,7 +2708,7 @@ run "worker_pools_with_external_tls_redis_plans_cleanly" {
   # password Secret, so no TriggerAuthentication exists and the pool metadata
   # carries enableTLS the same way the default worker does.
   variables {
-    n8n_chart_version     = "1.11.0-preview.workerpools.1"
+    n8n_chart_version     = "2.0.0-preview.workerpools.1"
     create_redis_instance = false
     redis_host            = "redis.example.internal"
     redis_tls_enabled     = true

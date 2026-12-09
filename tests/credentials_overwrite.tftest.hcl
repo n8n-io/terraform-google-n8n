@@ -3,8 +3,9 @@
 #
 # helm_release.n8n.values is a JSON-encoded string, unknown at plan time under
 # the mock provider (see AGENTS.md's known mock-provider limitations), so the
-# rendered extraVolumes/extraVolumeMounts/extraEnv shape is asserted against
-# local.n8n_credentials_overwrite_volume/n8n_credentials_overwrite_mount
+# rendered extraVolumes/extraVolumeMounts/env.shared shape is asserted against
+# local.n8n_credentials_overwrite_volume/n8n_credentials_overwrite_mount/
+# n8n_credentials_overwrite_env
 # directly (permitted per AGENTS.md: "A terraform test assert condition can
 # reference module local.* values directly"), and everything else is
 # asserted at the variable-contract layer.
@@ -44,6 +45,11 @@ run "credentials_overwrite_defaults_to_disabled" {
     condition     = local.n8n_credentials_overwrite_volume == null && local.n8n_credentials_overwrite_mount == null
     error_message = "No volume/mount fragment should be built while disabled."
   }
+
+  assert {
+    condition     = length(local.n8n_credentials_overwrite_env) == 0
+    error_message = "No CREDENTIALS_OVERWRITE_DATA_FILE env entry should be built while disabled."
+  }
 }
 
 # ── Enabled: all three roles get the same file path ────────────────────────
@@ -81,6 +87,11 @@ run "credentials_overwrite_wires_selected_key_and_path" {
   assert {
     condition     = local.n8n_credentials_overwrite_mount.readOnly == true
     error_message = "The mount should be read-only."
+  }
+
+  assert {
+    condition     = local.n8n_credentials_overwrite_env.CREDENTIALS_OVERWRITE_DATA_FILE == "/etc/n8n/credentials-overwrite/overwrites.json"
+    error_message = "CREDENTIALS_OVERWRITE_DATA_FILE should point at the mounted file path."
   }
 }
 
@@ -161,6 +172,10 @@ run "credentials_overwrite_rejects_parent_directory_mount_overlap" {
 run "credentials_overwrite_rejects_reserved_env_name_collision" {
   command = plan
 
+  # The reservation lives in local.n8n_managed_env_names (locals.tf), read
+  # by n8n_extra_env/n8n_worker_extra_env/a pool's extra_env alike, not a
+  # dedicated validation on this variable; the failure surfaces on
+  # whichever env-passthrough input actually carries the reserved name.
   variables {
     n8n_credentials_overwrite_secret_ref = {
       name = "my-credential-overwrites"
@@ -171,7 +186,49 @@ run "credentials_overwrite_rejects_reserved_env_name_collision" {
     ]
   }
 
-  expect_failures = [var.n8n_credentials_overwrite_secret_ref]
+  expect_failures = [var.n8n_extra_env]
+}
+
+# env.worker (n8n_worker_extra_env) is loaded after env.shared by the chart,
+# so a worker-only entry of the same name would silently win over the
+# module's own env.shared value on worker pods specifically; reserved the
+# same way as n8n_extra_env above.
+run "credentials_overwrite_rejects_reserved_env_name_in_worker_extra_env" {
+  command = plan
+
+  variables {
+    n8n_credentials_overwrite_secret_ref = {
+      name = "my-credential-overwrites"
+      key  = "overwrites.json"
+    }
+    n8n_worker_extra_env = [
+      { name = "CREDENTIALS_OVERWRITE_DATA_FILE", value = "/some/other/path.json" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+run "credentials_overwrite_rejects_reserved_env_name_in_worker_pool_extra_env" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-preview.workerpools.1"
+    n8n_credentials_overwrite_secret_ref = {
+      name = "my-credential-overwrites"
+      key  = "overwrites.json"
+    }
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "CREDENTIALS_OVERWRITE_DATA_FILE", value = "/some/other/path.json" },
+        ]
+      },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_pools]
 }
 
 # ── Disabled escape hatch remains accepted ─────────────────────────────────
