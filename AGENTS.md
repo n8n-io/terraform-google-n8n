@@ -192,8 +192,14 @@ file. Use `command = plan` unless you specifically need apply semantics.
 - **Computed nested blocks are empty under mocks.** For example
   `google_container_cluster.master_auth` is an empty list under the mock
   provider, so `master_auth[0].cluster_ca_certificate` must be guarded with
-  `try(..., null)` in `outputs.tf` (it is). Assert at the variable-contract
-  level when a value is only known after apply.
+  `try(..., null)` in `outputs.tf` (it is). The same applies to
+  `google_container_cluster.node_config` when the config omits the block
+  entirely (gke.tf, n8n-io/terraform-google-n8n#55): the mock provider plans
+  it as an empty list, matching the real provider's own Optional+Computed
+  no-diff behavior for an unmanaged attribute, so `tests/gke_ownership.tftest.hcl`
+  asserts `length(google_container_cluster.n8n[0].node_config) == 0` rather
+  than reading into it. Assert at the variable-contract level when a value
+  is only known after apply.
 - **A parent module's `run` blocks cannot address a child module's internal
   resources**, only its declared outputs (e.g. `module.controllers.foo` where
   `foo` is an output, not `module.controllers.helm_release.keda[0]`). When a

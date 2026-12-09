@@ -460,7 +460,7 @@ unintentionally. This contract goes away at 1.0.0 in favor of standard SemVer.
 The module ships against specific provider majors and validated versions. See [`docs/versioning.md`](./docs/versioning.md) for the complete pin inventory (every provider, chart, and CI toolchain version, with its bump tier).
 
 - **Terraform CLI:** `>= 1.13`. The `ephemeral` variable and write-only argument behind `postgres_password_write_only` need 1.11; 1.13 also avoids a `terraform test` provider-process leak in 1.12 and older.
-- **Google provider:** `~> 8.0` (hashicorp/google and hashicorp/google-beta, kept in lockstep). The module needs `google_sql_user`'s `password_wo` (6.23.0) and `google_container_cluster.secret_manager_config` (6.1), both present in 8.x.
+- **Google provider:** `~> 8.9` (hashicorp/google and hashicorp/google-beta, kept in lockstep). The module needs `google_sql_user`'s `password_wo` (6.23.0), `google_container_cluster.secret_manager_config` (6.1), and the no-default-node-pool create path's `initial_node_count` diff-suppression (added in 8.9.0, the provider's documented replacement for the deprecated `remove_default_node_pool`; see [`docs/build-time-decisions.md`](./docs/build-time-decisions.md)).
 - **Kubernetes provider:** `~> 3.0` (see [`CHANGELOG.md`](./CHANGELOG.md), Known limitations, for the deprecation warnings it prints). If your root module declares its own `kubernetes` provider constraint at `~> 2.0`, widen it first, or `terraform init` cannot satisfy both.
 - **`time` provider:** `~> 0.14`.
 - **n8n Helm chart:** default `1.16.0`.
@@ -514,8 +514,8 @@ ingress, or both, see [`docs/tls-proxy.md`](./docs/tls-proxy.md).
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.13 |
-| <a name="requirement_google"></a> [google](#requirement\_google) | ~> 8.0 |
-| <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 8.0 |
+| <a name="requirement_google"></a> [google](#requirement\_google) | ~> 8.9 |
+| <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 8.9 |
 | <a name="requirement_helm"></a> [helm](#requirement\_helm) | ~> 3.0 |
 | <a name="requirement_kubectl"></a> [kubectl](#requirement\_kubectl) | ~> 1.14 |
 | <a name="requirement_kubernetes"></a> [kubernetes](#requirement\_kubernetes) | ~> 3.0 |
@@ -527,8 +527,8 @@ ingress, or both, see [`docs/tls-proxy.md`](./docs/tls-proxy.md).
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_google"></a> [google](#provider\_google) | ~> 8.0 |
-| <a name="provider_google-beta"></a> [google-beta](#provider\_google-beta) | ~> 8.0 |
+| <a name="provider_google"></a> [google](#provider\_google) | ~> 8.9 |
+| <a name="provider_google-beta"></a> [google-beta](#provider\_google-beta) | ~> 8.9 |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | ~> 3.0 |
 | <a name="provider_kubectl"></a> [kubectl](#provider\_kubectl) | ~> 1.14 |
 | <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | ~> 3.0 |

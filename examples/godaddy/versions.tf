@@ -4,13 +4,15 @@ terraform {
   required_providers {
     google = {
       source = "hashicorp/google"
-      # ~> 8.0 matches the root module's constraint (see its versions.tf);
-      # the module was checked against google provider v8.7.0.
-      version = "~> 8.0"
+      # ~> 8.9 matches the root module's constraint (see its versions.tf);
+      # the module creates the GKE cluster without a default node pool,
+      # which needs google provider 8.9.0 (n8n-io/terraform-google-n8n#55);
+      # the module was otherwise checked against google provider v8.7.0.
+      version = "~> 8.9"
     }
     google-beta = {
       source  = "hashicorp/google-beta"
-      version = "~> 8.0"
+      version = "~> 8.9"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"

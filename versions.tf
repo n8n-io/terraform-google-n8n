@@ -23,24 +23,31 @@ terraform {
 
   required_providers {
     # GCP substrate: GKE, Cloud SQL, Memorystore, GCS, networking, IAM, DNS.
-    # ~> 8.0: the module was checked against google provider v8.7.0
+    # ~> 8.9 (was ~> 8.0): gke.tf creates the GKE cluster without a default
+    # node pool (initial_node_count and node_config both omitted) instead of
+    # the deprecated remove_default_node_pool, which needs two things 8.9.0
+    # adds: the no-default-pool create path itself, and a diff-suppression
+    # function that lets an existing cluster's initial_node_count be removed
+    # from config without a ForceNew diff (n8n-io/terraform-google-n8n#55).
+    # The module was otherwise checked against google provider v8.7.0
     # (docs/build-time-decisions.md re-checks every ForceNew/in-place claim
-    # against it); other 8.x releases are not separately verified. 8.x keeps the
-    # 6.23 features this module needs (google_sql_user's password_wo /
-    # password_wo_version for postgres_password_write_only, cloudsql.tf, and
+    # against it); other 8.x releases from 8.9.0 on are not separately
+    # verified. 8.x keeps the 6.23 features this module needs
+    # (google_sql_user's password_wo / password_wo_version for
+    # postgres_password_write_only, cloudsql.tf, and
     # google_container_cluster.secret_manager_config in gke.tf), and adds
     # google_service_networking_connection's "REMOVE_PEERING" deletion_policy
     # (8.1), which network.tf does not use yet.
     google = {
       source  = "hashicorp/google"
-      version = "~> 8.0"
+      version = "~> 8.9"
     }
     # Materializes Google-managed service agents before CMEK IAM grants.
     # Kept in lockstep with google (docs/versioning.md). The module uses no
     # google-beta-only write-only argument; the floor moves with google only.
     google-beta = {
       source  = "hashicorp/google-beta"
-      version = "~> 8.0"
+      version = "~> 8.9"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"

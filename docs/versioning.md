@@ -24,8 +24,8 @@ upgrade guidance when a bump changes behavior.
 
 | Provider | Current constraint | Tier to bump |
 | --- | --- | --- |
-| `hashicorp/google` | `~> 8.0` | Verification-required (major); patch-safe within `8.x`. Moved from `~> 6.23` after the 7.0 and 8.0 upgrade guides were checked against the module's resources and `docs/build-time-decisions.md`'s provider claims were re-verified against `v8.7.0`. The features that set the old floor (`google_sql_user.password_wo`/`password_wo_version` from 6.23.0, `google_container_cluster.secret_manager_config` from 6.1) exist in 8.x too |
-| `hashicorp/google-beta` | `~> 8.0` | Same as `google`; kept in lockstep |
+| `hashicorp/google` | `~> 8.9` | Verification-required (major); patch-safe within `8.x`. Moved from `~> 6.23` after the 7.0 and 8.0 upgrade guides were checked against the module's resources and `docs/build-time-decisions.md`'s provider claims were re-verified against `v8.7.0`; raised again from `~> 8.0` to `~> 8.9` so `gke.tf` can create the GKE cluster without a default node pool instead of the deprecated `remove_default_node_pool` (n8n-io/terraform-google-n8n#55). The features that set the old floor (`google_sql_user.password_wo`/`password_wo_version` from 6.23.0, `google_container_cluster.secret_manager_config` from 6.1) exist in 8.x too |
+| `hashicorp/google-beta` | `~> 8.9` | Same as `google`; kept in lockstep |
 | `hashicorp/kubernetes` | `~> 3.0` | Verification-required (major); patch-safe within `3.x` |
 | `hashicorp/helm` | `~> 3.0` | Verification-required (major); patch-safe within `3.x` |
 | `gavinbunney/kubectl` | `~> 1.14` | Minor-required: this provider applies the raw Ingress-support CRs (`BackendConfig`/`FrontendConfig`/`ManagedCertificate`); verify `kubectl_manifest` behavior is unchanged before bumping |
@@ -60,6 +60,27 @@ release channel rather than pinning a Kubernetes minor directly:
 | --- | --- | --- |
 | `gke_release_channel` | `REGULAR` | Verification-required: switching channel changes which Kubernetes minors GKE auto-upgrades the cluster through |
 | `gke_min_master_version` | `""` (channel decides) | Verification-required if set to a specific minor: confirm the channel still offers it |
+
+Since n8n-io/terraform-google-n8n#55, `google_container_cluster.n8n` (`gke.tf`)
+creates the cluster without a default node pool at all when
+`local.gke_no_default_pool` is true, which needs a control-plane version of
+`1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`, and `EXTENDED` currently
+default new clusters at or above that floor, so they always take the
+`true` branch. `STABLE` and `UNSPECIFIED` have no default at or above the
+floor (`UNSPECIFIED` has no default at all), so for them
+`local.gke_no_default_pool` is true only when `gke_min_master_version` is
+an explicit, fully-qualified `1.<minor>.<patch>-gke.<build>` version that
+parses at or above `1.36.4-gke.1469000`; a bare prefix such as `1.36` or
+`1.36.4` does not qualify on its own, because GKE can still resolve it to a
+patch/build below the floor. Left empty, or pinned to anything that does
+not meet that rule, `gke.tf` falls back to the pre-#55 legacy shape
+(`remove_default_node_pool = true`, `initial_node_count = 1`, a
+cluster-level `node_config`), accepting the provider's deprecation warning
+on `remove_default_node_pool` there. Check
+<https://docs.cloud.google.com/kubernetes-engine/docs/release-notes> for
+each channel's current default before relying on this table being current;
+once `STABLE`'s own default reaches the floor, `local.gke_no_default_pool`
+and the legacy branch it drives should be deleted.
 
 ## CI toolchain (`.github/workflows/terraform-tests.yml`)
 
