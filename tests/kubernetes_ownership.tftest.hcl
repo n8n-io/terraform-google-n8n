@@ -530,6 +530,18 @@ run "default_generates_encryption_key" {
     condition     = contains(keys(kubernetes_secret.n8n[0].data), "N8N_ENCRYPTION_KEY")
     error_message = "The managed core Secret must carry a generated encryption key."
   }
+
+  # Rollback compatibility with chart 1.x: chart 2.0 ignores these keys, but
+  # a chart 1.x pod that starts during the upgrade reads all three as
+  # required keys from this Terraform-owned Secret.
+  assert {
+    condition = (
+      kubernetes_secret.n8n[0].data["N8N_HOST"] == "n8n.test.example.com" &&
+      kubernetes_secret.n8n[0].data["N8N_PORT"] == "5678" &&
+      kubernetes_secret.n8n[0].data["N8N_PROTOCOL"] == "http"
+    )
+    error_message = "The managed core Secret must keep N8N_HOST, N8N_PORT and N8N_PROTOCOL with their pre-2.0 values so chart 1.x pods can still start during the upgrade."
+  }
 }
 
 run "direct_encryption_key_replaces_generation" {

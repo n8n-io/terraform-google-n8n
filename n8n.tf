@@ -74,13 +74,23 @@ resource "kubernetes_secret" "n8n" {
   }
 
   data = {
-    # Chart 2.0's secretRefs.existingSecret contract reads only this key:
-    # N8N_HOST/N8N_PORT/N8N_PROTOCOL are no longer read (N8N_PORT comes from
-    # service.port; n8n builds its public URLs from editor.url/webhook.url,
-    # both always set below, rather than these three), so the module no
-    # longer writes them (decisions/0012-env-as-per-component-maps.md in
-    # n8n-io/n8n-hosting).
+    # Chart 2.0's secretRefs.existingSecret contract reads only
+    # N8N_ENCRYPTION_KEY here (N8N_PORT comes from service.port; n8n builds
+    # its public URLs from editor.url/webhook.url, both always set below).
     N8N_ENCRYPTION_KEY = local.effective_encryption_key
+    # Rollback compatibility with chart 1.x. Chart 2.0 never reads these
+    # three keys, but chart 1.x main and webhook-processor pods read all
+    # three as required secretKeyRefs. Terraform updates this Secret before
+    # helm_release.n8n, and a Helm rollback does not restore a
+    # Terraform-owned Secret, so without them any chart 1.x pod that starts
+    # during the upgrade (a crash restart, a scale-up, or a rollback to the
+    # 1.x revision) stays in CreateContainerConfigError. Same values the
+    # module wrote before chart 2.0, so an existing Secret does not change.
+    # Same approach as terraform-aws-n8n and terraform-azurerm-n8n. Remove
+    # once rolling back to a chart 1.x release is no longer supported.
+    N8N_HOST     = local.n8n_fqdn
+    N8N_PORT     = "5678"
+    N8N_PROTOCOL = "http"
   }
 
   depends_on = [kubernetes_namespace.n8n]
@@ -724,6 +734,13 @@ resource "helm_release" "n8n" {
           var.n8n_otel_traces_inject_outbound == null ? {} : { N8N_OTEL_TRACES_INJECT_OUTBOUND = tostring(var.n8n_otel_traces_inject_outbound) },
           var.n8n_otel_traces_production_only == null ? {} : { N8N_OTEL_TRACES_PRODUCTION_ONLY = tostring(var.n8n_otel_traces_production_only) },
         ) : {},
+        # Secret-reference alternative to n8n_otel_exporter_otlp_headers
+        # (mutually exclusive, validated on the _secret_ref variable). Merged
+        # here rather than inside the block above because a reference value
+        # is an object, not a string; the local applies the same master
+        # switch. The chart puts a reference in the container env list,
+        # never the env ConfigMap.
+        local.n8n_otel_headers_secret_env,
         # n8n Enterprise log streaming, managed declaratively via env vars
         # (settings-env-vars activation pattern, n8n >= 2.19.0). When the
         # master switch is on, n8n reapplies the destinations on every startup
@@ -735,6 +752,10 @@ resource "helm_release" "n8n" {
           { N8N_LOG_STREAMING_MANAGED_BY_ENV = "true" },
           length(var.n8n_log_streaming_destinations) > 0 ? { N8N_LOG_STREAMING_DESTINATIONS = jsonencode(var.n8n_log_streaming_destinations) } : {},
         ) : {},
+        # Secret-reference alternative to n8n_log_streaming_destinations
+        # (mutually exclusive, validated on the _secret_ref variable), merged
+        # separately for the same reason as the OTLP headers reference above.
+        local.n8n_log_streaming_destinations_secret_env,
         # Flags every n8n pod (main, worker, webhook-processor) that pool
         # routing is available once any n8n_worker_pools entry exists; n8n
         # reads this to decide whether a project can be assigned to a named
@@ -909,10 +930,10 @@ resource "helm_release" "n8n" {
 
   lifecycle {
     precondition {
-      # See worker-pools.tf: a chart that predates queueMode.workerGroups
-      # accepts the key and renders nothing for it, so N8N_WORKER_POOLS_ENABLED
-      # would land on every pod with no pool Deployment or ScaledObject behind
-      # it, and this would otherwise apply cleanly.
+      # See worker-pools.tf: a stock chart 2.x has no queueMode.workerGroups,
+      # and its values.schema.json (additionalProperties: false on queueMode)
+      # fails the Helm render at apply time. Failing here instead turns that
+      # into a plan-time error with the supported way forward.
       condition     = length(var.n8n_worker_pools) > 0 ? local.n8n_chart_renders_worker_pools : true
       error_message = local.n8n_worker_pools_chart_error
     }
@@ -1169,6 +1190,7 @@ check "otel_tuning_requires_master_switch" {
     condition = var.n8n_otel_enabled || (
       var.n8n_otel_exporter_otlp_endpoint == null &&
       var.n8n_otel_exporter_otlp_headers == null &&
+      var.n8n_otel_exporter_otlp_headers_secret_ref == null &&
       var.n8n_otel_exporter_service_name == null &&
       var.n8n_otel_traces_sample_rate == null &&
       var.n8n_otel_traces_include_node_spans == null &&
@@ -1186,9 +1208,10 @@ check "otel_tuning_requires_master_switch" {
 check "log_streaming_destinations_require_managed_by_env" {
   assert {
     condition = var.n8n_log_streaming_managed_by_env || (
-      length(var.n8n_log_streaming_destinations) == 0
+      length(var.n8n_log_streaming_destinations) == 0 &&
+      var.n8n_log_streaming_destinations_secret_ref == null
     )
-    error_message = "n8n_log_streaming_destinations is set, but n8n_log_streaming_managed_by_env is false, the destinations will be ignored and no N8N_LOG_STREAMING_* env vars will be set on the n8n pods. Set n8n_log_streaming_managed_by_env = true to apply them, or clear the destinations to silence this warning."
+    error_message = "n8n_log_streaming_destinations or n8n_log_streaming_destinations_secret_ref is set, but n8n_log_streaming_managed_by_env is false, the destinations will be ignored and no N8N_LOG_STREAMING_* env vars will be set on the n8n pods. Set n8n_log_streaming_managed_by_env = true to apply them, or clear the destinations to silence this warning."
   }
 }
 

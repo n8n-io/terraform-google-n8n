@@ -824,6 +824,159 @@ run "log_streaming_full_opt_in_plans_cleanly" {
   }
 }
 
+# ── Secret references for credential-bearing env values ──────────────────────
+# A literal env.shared value lands in the chart's env ConfigMap; a
+# secretKeyRef value does not. helm_release.values is unknown at plan under
+# mocks, so these runs assert the env fragments the module merges into
+# env.shared (local.n8n_otel_headers_secret_env,
+# local.n8n_log_streaming_destinations_secret_env).
+
+run "secret_ref_env_fragments_empty_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(local.n8n_otel_headers_secret_env) == 0 && length(local.n8n_log_streaming_destinations_secret_env) == 0
+    error_message = "Neither secret-reference env fragment may render anything by default."
+  }
+}
+
+run "otel_headers_secret_ref_renders_a_secret_key_ref" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  assert {
+    condition = (
+      local.n8n_otel_headers_secret_env["N8N_OTEL_EXPORTER_OTLP_HEADERS"].secretKeyRef.name == "n8n-otel-headers" &&
+      local.n8n_otel_headers_secret_env["N8N_OTEL_EXPORTER_OTLP_HEADERS"].secretKeyRef.key == "headers"
+    )
+    error_message = "n8n_otel_exporter_otlp_headers_secret_ref must render N8N_OTEL_EXPORTER_OTLP_HEADERS as a secretKeyRef, with key defaulting to \"headers\"."
+  }
+}
+
+run "otel_headers_literal_and_secret_ref_are_mutually_exclusive" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers            = "authorization=Bearer not-real"
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_rejects_invalid_secret_name" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "Not_A_Valid_Name" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_rejects_invalid_key" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers", key = "..headers" }
+  }
+
+  expect_failures = [var.n8n_otel_exporter_otlp_headers_secret_ref]
+}
+
+run "otel_headers_secret_ref_with_master_off_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = false
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "n8n-otel-headers" }
+  }
+
+  assert {
+    condition     = length(local.n8n_otel_headers_secret_env) == 0
+    error_message = "With n8n_otel_enabled = false, the OTLP headers reference must not reach env.shared."
+  }
+
+  expect_failures = [check.otel_tuning_requires_master_switch]
+}
+
+run "log_streaming_destinations_secret_ref_renders_a_secret_key_ref" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming", key = "json" }
+  }
+
+  assert {
+    condition = (
+      local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.name == "n8n-log-streaming" &&
+      local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.key == "json"
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref must render N8N_LOG_STREAMING_DESTINATIONS as a secretKeyRef with the given key."
+  }
+}
+
+run "log_streaming_destinations_secret_ref_key_defaults_to_destinations" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  assert {
+    condition     = local.n8n_log_streaming_destinations_secret_env["N8N_LOG_STREAMING_DESTINATIONS"].secretKeyRef.key == "destinations"
+    error_message = "n8n_log_streaming_destinations_secret_ref.key must default to \"destinations\"."
+  }
+}
+
+run "log_streaming_literal_and_secret_ref_are_mutually_exclusive" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations            = [{ type = "sentry", label = "Errors" }]
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_destinations_secret_ref_rejects_invalid_secret_name" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "-bad-" }
+  }
+
+  expect_failures = [var.n8n_log_streaming_destinations_secret_ref]
+}
+
+run "log_streaming_destinations_secret_ref_with_master_off_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_log_streaming_managed_by_env          = false
+    n8n_log_streaming_destinations_secret_ref = { name = "n8n-log-streaming" }
+  }
+
+  assert {
+    condition     = length(local.n8n_log_streaming_destinations_secret_env) == 0
+    error_message = "With n8n_log_streaming_managed_by_env = false, the destinations reference must not reach env.shared."
+  }
+
+  expect_failures = [check.log_streaming_destinations_require_managed_by_env]
+}
+
 # ── n8n_extra_env ────────────────────────────────────────────────────────────
 # Asserted at the variable-contract level: defaults, accepted shape, and the
 # validation guards (non-empty name, no duplicates, no collision with
@@ -1273,6 +1426,33 @@ run "chart_version_rejects_a_1_x_prerelease" {
   }
 
   expect_failures = [var.n8n_chart_version]
+}
+
+# The 2.0.0 release candidates do not render the stable 2.0.0 values this
+# module sends, so they are rejected even though they clear the major-2 floor.
+run "chart_version_rejects_a_2_0_0_release_candidate" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.2"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
+# Only the 2.0.0 candidates are rejected: a later prerelease such as a
+# worker-pools preview build still plans (its own guard is separate).
+run "chart_version_accepts_a_later_2_x_prerelease" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.1.0-rc.1"
+  }
+
+  assert {
+    condition     = var.n8n_chart_version == "2.1.0-rc.1"
+    error_message = "Only 2.0.0-rc.N is rejected; a later 2.x prerelease must still be accepted."
+  }
 }
 
 run "image_tag_rejects_empty_string" {

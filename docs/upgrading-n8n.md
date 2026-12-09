@@ -77,6 +77,16 @@ before picking up a newer chart pin.
   [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
 - **Several chart values are retired** and no longer sent. See
   [Retired chart values](#retired-chart-values).
+- **The core Secret keeps `N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL`** so
+  chart 1.x pods can still start during the upgrade. Do not remove them
+  from a caller-owned core Secret yet. See
+  [Core Secret: chart 2.0 reads only the encryption key](#core-secret-chart-20-reads-only-the-encryption-key).
+- **Chart 2.0 renders literal env values into a ConfigMap.** Move OTLP
+  headers and log streaming destinations that carry credentials to the new
+  `*_secret_ref` inputs. See
+  [Credential-bearing env values move to Secret references](#credential-bearing-env-values-move-to-secret-references).
+- **`n8n_chart_version` rejects the `2.0.0-rc.N` release candidates.** Use
+  `2.0.0` or later.
 
 ### n8n 3.0 and the one-way database migration
 
@@ -193,17 +203,73 @@ reach `config.extraEnv` already had. The offline license certificate
 `config.extraEnv` list entries to `env.shared` map entries; none of these
 inputs' own interface changes.
 
-### Core Secret now carries only the encryption key
+### Core Secret: chart 2.0 reads only the encryption key
 
-The chart's core Secret (`secretRefs.existingSecret`,
-`existing_n8n_core_secret_name`) now needs only `N8N_ENCRYPTION_KEY`.
-`N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL` are no longer read from it; the
-port comes from `service.port`, and the public URLs come from `editor.url`/
-`webhook.url` (see the next section). If you supply
-`existing_n8n_core_secret_name`, a Secret that still carries the three
-retired keys still renders without error; n8n simply stops reading them.
-You do not need to remove them, but you may once you confirm
-`editor.url`/`webhook.url` cover your public URLs.
+Chart 2.0 reads only `N8N_ENCRYPTION_KEY` from the core Secret
+(`secretRefs.existingSecret`, `existing_n8n_core_secret_name`). It no
+longer reads `N8N_HOST`, `N8N_PORT`, or `N8N_PROTOCOL`: the port comes from
+`service.port`, and the public URLs come from `editor.url`/`webhook.url`
+(see [Public URLs must be explicit](#public-urls-must-be-explicit)).
+
+The module-managed core Secret still carries all three keys, with the same
+values as before. Terraform updates this Secret before it upgrades the Helm
+release, and a Helm rollback does not restore a Terraform-owned Secret.
+Chart 1.x main and webhook-processor pods read the three keys as required
+values. Without them, any chart 1.x pod that starts during the upgrade
+stays in `CreateContainerConfigError`: a crash restart, a pod added by an
+autoscaler, or a manual rollback to the 1.x revision. Chart 2.0 ignores the
+keys, so keeping them costs nothing. terraform-aws-n8n and
+terraform-azurerm-n8n keep them for the same reason.
+
+If you supply `existing_n8n_core_secret_name`, keep the three keys in your
+Secret too, until rolling back to a chart 1.x release is no longer
+something you need. Chart 2.0 renders it without error either way.
+
+### Credential-bearing env values move to Secret references
+
+Chart 2.0 renders every literal `env.shared` value into the n8n env
+ConfigMap, which every n8n container loads with `envFrom`. Under chart 1.x,
+the same values were literal entries in each Deployment's pod spec. Two
+inputs commonly carry credentials:
+
+- `n8n_otel_exporter_otlp_headers` (`N8N_OTEL_EXPORTER_OTLP_HEADERS`), for
+  example a collector bearer token.
+- `n8n_log_streaming_destinations` (`N8N_LOG_STREAMING_DESTINATIONS`), for
+  example webhook headers or a Sentry DSN.
+
+After the upgrade, anyone who can read ConfigMaps in the n8n namespace can
+read these values. Both are also stored in Terraform state and in the Helm
+release.
+
+Two new inputs keep the value in a Kubernetes Secret you own instead:
+
+- `n8n_otel_exporter_otlp_headers_secret_ref` (`{ name, key }`, `key`
+  defaults to `headers`). The Secret holds the same header string.
+- `n8n_log_streaming_destinations_secret_ref` (`{ name, key }`, `key`
+  defaults to `destinations`). The Secret holds the complete JSON array
+  that `n8n_log_streaming_destinations` would have been encoded into.
+
+The module renders each as a `secretKeyRef`, which chart 2.0 puts in each
+n8n container's own `env` list, not the ConfigMap. The value never enters
+Terraform state or the Helm release. Each is mutually exclusive with its
+literal input, and each is ignored while its master switch
+(`n8n_otel_enabled`, `n8n_log_streaming_managed_by_env`) is off.
+
+To switch, create the Secret in the n8n namespace first, then set the
+`*_secret_ref` input and clear the literal input in the same apply. The
+module does not check that the Secret or key exists. A missing key shows up
+only as pods stuck in `CreateContainerConfigError`.
+
+When you later rotate the credential, an update to the same Secret name and
+key does not restart the pods: running containers keep the old value. Roll
+the n8n main, worker, and webhook-processor Deployments after the update, or
+point the `*_secret_ref` input at a new Secret name, which changes the pod
+templates and rolls them. Revoke the old credential only after the new one
+works.
+
+Switching inputs stops this module from storing the value. It does not
+remove the literal from older state snapshots, saved plan files, or earlier
+Helm release revisions.
 
 ### Task runner token moves to its own Secret
 

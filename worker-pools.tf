@@ -172,19 +172,20 @@ locals {
 }
 
 # ── Guards ───────────────────────────────────────────────────────────────────
-# Both of these exist because the failure they catch is silent in every other
-# place it could be caught. A chart that predates queueMode.workerGroups has no
-# additionalProperties: false on queueMode, so Helm accepts the key, renders
-# nothing for it, and the release succeeds: N8N_WORKER_POOLS_ENABLED lands on
-# every pod, no pool Deployment or ScaledObject exists, and every project
-# pinned to a pool quietly runs on the default queue. Mocked plan-time tests
-# cannot see any of that, and neither can a real plan; only counting the
-# rendered Deployments after apply can (tests/scripts/verify-worker-pools.sh).
+# A stock chart 2.x has no queueMode.workerGroups, and its values.schema.json
+# sets additionalProperties: false on queueMode, so Helm rejects the key and
+# the apply fails at render time. A chart 1.x (no such schema) would instead
+# accept the key and render nothing for it, the silent case, but
+# n8n_chart_version's own validation (variables.tf) already rejects 1.x. The
+# chart pairing below turns the remaining loud render failure into a plan-time
+# error that names the supported way forward. Mocked plan-time tests cannot
+# see whether a chart renders the pools; only counting the rendered
+# Deployments after apply can (tests/scripts/verify-worker-pools.sh).
 #
 # The chart pairing is a hard stop, enforced as a precondition on
 # helm_release.n8n (n8n.tf) because it is a property of that resource and
-# because letting the apply proceed past a warning is exactly the silent
-# outcome described above. A worker-pools preview version is exempt
+# because a plan-time error is clearer than a Helm schema failure during
+# apply. A worker-pools preview version is exempt
 # automatically, which is how the official preview build (see the top of
 # this file and examples/worker-pools/README.md) is installed while no
 # release carries the feature; any other version passes only if the caller
@@ -208,10 +209,8 @@ locals {
     "n8n-hosting release carries queueMode.workerGroups yet: the feature (n8n-io/n8n-hosting#189) is ",
     "merged only to the chart's preview/worker-pools branch, which predates chart 2.0's env.shared/env.worker ",
     "model and has not been rebased onto it, so no chart build renders this key on a chart the module's own ",
-    "n8n_chart_version validation (major 2 or higher) accepts. A chart lacking the key accepts it and renders ",
-    "nothing for it, so the release would apply cleanly with N8N_WORKER_POOLS_ENABLED switched on and no ",
-    "pool Deployment or ScaledObject behind it, and every project pinned to a pool would run on the ",
-    "default queue. Pin n8n_chart_version to a chart 2.x preview build that carries the feature (a prerelease ",
+    "n8n_chart_version validation (major 2 or higher) accepts. A stock chart 2.x rejects the key in its ",
+    "values schema, so the apply would fail at Helm render time. Pin n8n_chart_version to a chart 2.x preview build that carries the feature (a prerelease ",
     "whose identifier contains \"workerpools\" is taken at your word, e.g. 2.0.0-preview.workerpools.1 once ",
     "one is published via n8n-io/n8n-hosting's Preview chart GitHub Action; see examples/worker-pools/README.md), ",
     "set n8n_worker_pools_chart_verified = true if this version is a private mirror you have already ",

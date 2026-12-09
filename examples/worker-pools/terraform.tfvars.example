@@ -13,7 +13,7 @@ cloud_dns_zone_name  = "my-cloud-dns-zone"            # empty = manage the A-rec
 
 # ── Worker pools (EARLY ALPHA) ────────────────────────────────────────────────
 # queueMode.workerGroups. REQUIRED by this example: the module's default
-# chart predates the feature and would silently render no pools. That feature
+# chart does not carry the feature, and its values schema rejects the key. That feature
 # (n8n-io/n8n-hosting#189) is merged to the chart's preview/worker-pools
 # branch but not released. It must also be a chart 2.x prerelease: the
 # module's automatic prerelease exemption requires chart major 2 or higher,

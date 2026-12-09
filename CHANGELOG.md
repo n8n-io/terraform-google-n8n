@@ -37,6 +37,23 @@ this project adheres to the stability contract in
   deployment has no in-place upgrade path and no workaround: stay on module
   `0.2.0` until a chart 2.x build that renders `queueMode.workerGroups` is
   published. See `examples/worker-pools/README.md`.
+- **Breaking:** `n8n_chart_version` also rejects the `2.0.0-rc.N` release
+  candidates. They clear the major-2 floor but run n8n 2.x by default
+  (`2.0.0-rc.2`: appVersion `2.47.4`) and do not render the values the
+  stable `2.0.0` chart settled on. Use `2.0.0` or later. Same rule as
+  terraform-aws-n8n.
+- `n8n_otel_exporter_otlp_headers_secret_ref` and
+  `n8n_log_streaming_destinations_secret_ref` (`{ name, key }`, `key`
+  defaulting to `headers` and `destinations`): Secret-reference
+  alternatives to `n8n_otel_exporter_otlp_headers` and
+  `n8n_log_streaming_destinations`, each mutually exclusive with its
+  literal input. Chart 2.0 renders literal `env.shared` values into the n8n
+  env ConfigMap, so those credential-bearing values became readable by
+  anyone who can read ConfigMaps in the namespace. A reference renders as a
+  `secretKeyRef`, which the chart keeps in each container's `env` list, and
+  the value never enters Terraform state or the Helm release. The OTLP input
+  matches terraform-aws-n8n's name and shape. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#credential-bearing-env-values-move-to-secret-references).
 
 ### Changed
 
@@ -91,10 +108,14 @@ this project adheres to the stability contract in
   ([n8n-hosting#250](https://github.com/n8n-io/n8n-hosting/pull/250));
   these module inputs keep the same `{ name, value }` shape, so this is an
   internal rendering change, not an interface change. The module-managed
-  core Secret now needs, and the chart now reads, only
-  `N8N_ENCRYPTION_KEY`; `N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL` are no
-  longer read from it (the module already sets explicit public URLs, so
-  this changes nothing observable). Every n8n pod rolls once on this
+  chart now reads only `N8N_ENCRYPTION_KEY` from the core Secret;
+  `N8N_HOST`, `N8N_PORT`, and `N8N_PROTOCOL` are no longer read from it
+  (the module already sets explicit public URLs). The module-managed core
+  Secret still carries all three keys, unchanged, because Terraform
+  updates it before the Helm upgrade and chart 1.x pods that start during
+  the upgrade (a restart, a scale-up, or a rollback) read them as required
+  keys. Keep them in a caller-owned `existing_n8n_core_secret_name` Secret
+  too. Same approach as terraform-aws-n8n and terraform-azurerm-n8n. Every n8n pod rolls once on this
   upgrade because its environment moves into the chart's new
   per-component ConfigMaps. Also verified against every other chart-2.0
   change merged alongside #250: native `imagePullSecrets` (#180, see the

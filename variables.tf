@@ -249,7 +249,7 @@ variable "n8n_encryption_key" {
 }
 
 variable "existing_n8n_core_secret_name" {
-  description = "Name of an existing Kubernetes Secret (in n8n_kube_namespace) holding N8N_ENCRYPTION_KEY - the n8n Helm chart's secretRefs.existingSecret contract. Chart 2.0 reads only this one key from that Secret: N8N_HOST, N8N_PORT, and N8N_PROTOCOL are no longer read at all (N8N_PORT comes from service.port, and n8n builds its public URLs from editor.url/webhook.url instead), so an existing Secret that still carries those three keys works unchanged; they are simply ignored. When set, the module creates no core Secret and generates no encryption key. The license still works through any of n8n_license_key (the module wraps it in its own dedicated Secret), n8n_license_key_secret_ref, or n8n_license_cert_secret_ref, independent of this setting, except that it must not literally equal \"n8n-license-secret\" while n8n_license_key is set (see the validation below). Leave null (the default) for the module to generate the encryption key and create the core Secret itself."
+  description = "Name of an existing Kubernetes Secret (in n8n_kube_namespace) holding N8N_ENCRYPTION_KEY - the n8n Helm chart's secretRefs.existingSecret contract. Chart 2.0 reads only this one key from that Secret: N8N_HOST, N8N_PORT, and N8N_PROTOCOL are no longer read at all (N8N_PORT comes from service.port, and n8n builds its public URLs from editor.url/webhook.url instead), so an existing Secret that still carries those three keys works unchanged; chart 2.0 ignores them. Do not remove them until rolling back to a chart 1.x release is no longer needed: chart 1.x pods read all three as required keys, and any 1.x pod that starts during the upgrade (a restart, a scale-up, or a rollback) cannot start without them. The module-managed core Secret keeps them for the same reason. When set, the module creates no core Secret and generates no encryption key. The license still works through any of n8n_license_key (the module wraps it in its own dedicated Secret), n8n_license_key_secret_ref, or n8n_license_cert_secret_ref, independent of this setting, except that it must not literally equal \"n8n-license-secret\" while n8n_license_key is set (see the validation below). Leave null (the default) for the module to generate the encryption key and create the core Secret itself."
   type        = string
   default     = null
 
@@ -280,7 +280,7 @@ variable "create_ingress" {
 # ── n8n chart ─────────────────────────────────────────────────────────────────
 
 variable "n8n_chart_version" {
-  description = "n8n Helm chart version to deploy (n8n-io/n8n-hosting charts/n8n). Must be an exact semantic version (e.g. \"2.0.0\"), not a range or floating tag, so every apply is deterministic, and chart major 2 or higher: the module sends n8n's environment through chart 2.0's env.shared/env.worker maps (helm_release.n8n), which a chart 1.x silently ignores in favor of its own pre-2.0 config.extraEnv list, so n8n would start with no database, Redis, encryption key, or any other configuration at all."
+  description = "n8n Helm chart version to deploy (n8n-io/n8n-hosting charts/n8n). Must be an exact semantic version (e.g. \"2.0.0\"), not a range or floating tag, so every apply is deterministic, and chart major 2 or higher: the module sends n8n's environment through chart 2.0's env.shared/env.worker maps (helm_release.n8n), which a chart 1.x silently ignores in favor of its own pre-2.0 config.extraEnv list, so n8n would start with no database, Redis, encryption key, or any other configuration at all. The 2.0.0 release candidates (2.0.0-rc.N) are also rejected: they run n8n 2.x by default and do not render the values the stable 2.0.0 chart settled on."
   type        = string
   default     = "2.0.0"
 
@@ -294,6 +294,15 @@ variable "n8n_chart_version" {
     # never reaches tonumber() here.
     condition     = can(regex("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-(0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(\\.(0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\\+[0-9a-zA-Z-]+(\\.[0-9a-zA-Z-]+)*)?$", var.n8n_chart_version)) ? tonumber(split(".", var.n8n_chart_version)[0]) >= 2 : true
     error_message = "n8n_chart_version must be chart major 2 or higher. The module sends n8n's environment through chart 2.0's env.shared/env.worker maps (helm_release.n8n in n8n.tf), which a chart 1.x silently ignores in favor of its own pre-2.0 config.extraEnv list, so n8n would start with no database, Redis, encryption key, or any other configuration at all."
+  }
+
+  validation {
+    # The 2.0.0 release candidates predate values the stable 2.0.0 chart
+    # settled on, and run n8n 2.x by default (2.0.0-rc.2: appVersion
+    # 2.47.4), so they do not render this module's values correctly. Same
+    # rule as terraform-aws-n8n.
+    condition     = !can(regex("^2\\.0\\.0-rc\\.", var.n8n_chart_version))
+    error_message = "n8n_chart_version 2.0.0-rc.N is a release candidate this module does not support: the module's values target the stable 2.0.0 chart, which the candidates do not render correctly. Use \"2.0.0\" or later."
   }
 }
 
@@ -1809,10 +1818,44 @@ variable "n8n_otel_exporter_otlp_endpoint" {
 }
 
 variable "n8n_otel_exporter_otlp_headers" {
-  description = "Comma-separated list of key=value pairs sent as HTTP headers with each OTLP request (e.g. 'authorization=Bearer <token>,x-tenant=acme'). Use this for collector authentication or multi-tenant routing. Maps to N8N_OTEL_EXPORTER_OTLP_HEADERS. Leave null to send no extra headers. Marked sensitive so the value is redacted from CLI and plan output, but note it is still injected as a literal env var: it is persisted in plaintext in Terraform state and visible in the pod environment (kubectl describe / printenv). env.shared accepts a Secret reference only as a whole map value (e.g. { secretKeyRef = {...} }, as n8n_license_cert_secret_ref's rendering shows), not for one piece of a comma-separated string, so this variable has no secretKeyRef-shaped escape hatch of its own; restrict access to state and the n8n namespace accordingly. Ignored when n8n_otel_enabled = false."
+  description = "Comma-separated list of key=value pairs sent as HTTP headers with each OTLP request (e.g. 'authorization=Bearer <token>,x-tenant=acme'). Use this for collector authentication or multi-tenant routing. Maps to N8N_OTEL_EXPORTER_OTLP_HEADERS. Leave null to send no extra headers. Marked sensitive so the value is redacted from CLI and plan output, but it is still a literal value: it is stored in plaintext in Terraform state and in the Helm release, and chart 2.0 renders literal env.shared values into the n8n env ConfigMap, readable by anyone who can read ConfigMaps in the n8n namespace. For collector credentials, prefer n8n_otel_exporter_otlp_headers_secret_ref, which keeps the value out of Terraform and out of the ConfigMap. Mutually exclusive with n8n_otel_exporter_otlp_headers_secret_ref. Ignored when n8n_otel_enabled = false."
   type        = string
   default     = null
   sensitive   = true
+}
+
+variable "n8n_otel_exporter_otlp_headers_secret_ref" {
+  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding the OTLP header string, in the same format as n8n_otel_exporter_otlp_headers (e.g. 'authorization=Bearer <token>'). key defaults to \"headers\" when omitted. Rendered into env.shared as a secretKeyRef for N8N_OTEL_EXPORTER_OTLP_HEADERS, which chart 2.0 puts in each n8n container's env list instead of the env ConfigMap. The module never reads the referenced Secret's value, so it never enters Terraform state or the Helm release. The module does not check that the Secret or key exists: a missing key shows up only as pods stuck in CreateContainerConfigError. Mutually exclusive with n8n_otel_exporter_otlp_headers. Same input name as terraform-aws-n8n. Ignored when n8n_otel_enabled = false."
+  type = object({
+    name = string
+    key  = optional(string, "headers")
+  })
+  default = null
+
+  # The cross-variable rule lives on this variable only (AGENTS.md: two
+  # variables cannot each reference the other in their validations).
+  validation {
+    condition     = var.n8n_otel_exporter_otlp_headers_secret_ref == null ? true : var.n8n_otel_exporter_otlp_headers == null
+    error_message = "Set at most one of n8n_otel_exporter_otlp_headers and n8n_otel_exporter_otlp_headers_secret_ref: both set N8N_OTEL_EXPORTER_OTLP_HEADERS."
+  }
+
+  validation {
+    condition = var.n8n_otel_exporter_otlp_headers_secret_ref == null ? true : (
+      can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", var.n8n_otel_exporter_otlp_headers_secret_ref.name)) &&
+      length(var.n8n_otel_exporter_otlp_headers_secret_ref.name) <= 253
+    )
+    error_message = "n8n_otel_exporter_otlp_headers_secret_ref.name must be a DNS-1123 subdomain, which is what Kubernetes requires of a Secret name: lowercase alphanumerics, hyphens and dots, 253 characters or fewer, where each dot-separated part starts and ends with an alphanumeric (e.g. \"n8n-otel-headers\")."
+  }
+
+  validation {
+    condition = var.n8n_otel_exporter_otlp_headers_secret_ref == null ? true : (
+      can(regex("^[-._a-zA-Z0-9]+$", var.n8n_otel_exporter_otlp_headers_secret_ref.key)) &&
+      length(var.n8n_otel_exporter_otlp_headers_secret_ref.key) <= 253 &&
+      !startswith(var.n8n_otel_exporter_otlp_headers_secret_ref.key, "..") &&
+      var.n8n_otel_exporter_otlp_headers_secret_ref.key != "."
+    )
+    error_message = "n8n_otel_exporter_otlp_headers_secret_ref.key must be a valid Kubernetes Secret data key: alphanumeric characters, '-', '_', or '.', 253 characters or fewer, not \".\" and not starting with \"..\" (Kubernetes rejects both)."
+  }
 }
 
 variable "n8n_otel_exporter_service_name" {
@@ -1878,7 +1921,7 @@ variable "n8n_log_streaming_managed_by_env" {
 }
 
 variable "n8n_log_streaming_destinations" {
-  description = "List of log streaming destination objects, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry must set type to webhook, syslog, or sentry, plus the type-specific fields documented at https://docs.n8n.io/log-streaming/#configure-using-environment-variables (common fields: label, enabled, subscribedEvents, anonymizeAuditMessages, circuitBreaker). Typed as any because the three destination shapes differ structurally. Marked sensitive because webhook headers and Sentry DSNs typically carry credentials, note the value is still injected as a literal env var: it is persisted in plaintext in Terraform state and visible in the pod environment (kubectl describe / printenv). Ignored when n8n_log_streaming_managed_by_env = false."
+  description = "List of log streaming destination objects, JSON-encoded into N8N_LOG_STREAMING_DESTINATIONS. Each entry must set type to webhook, syslog, or sentry, plus the type-specific fields documented at https://docs.n8n.io/log-streaming/#configure-using-environment-variables (common fields: label, enabled, subscribedEvents, anonymizeAuditMessages, circuitBreaker). Typed as any because the three destination shapes differ structurally. Marked sensitive because webhook headers and Sentry DSNs typically carry credentials, but it is still a literal value: it is stored in plaintext in Terraform state and in the Helm release, and chart 2.0 renders literal env.shared values into the n8n env ConfigMap, readable by anyone who can read ConfigMaps in the n8n namespace. When destinations carry credentials, prefer n8n_log_streaming_destinations_secret_ref, which keeps them out of Terraform and out of the ConfigMap. Mutually exclusive with n8n_log_streaming_destinations_secret_ref. Ignored when n8n_log_streaming_managed_by_env = false."
   type        = any
   default     = []
   nullable    = false
@@ -1898,6 +1941,41 @@ variable "n8n_log_streaming_destinations" {
       contains(["webhook", "syslog", "sentry"], try(d.type, "missing"))
     ]) : false
     error_message = "Each n8n_log_streaming_destinations entry must be an object with type set to one of: webhook, syslog, sentry."
+  }
+}
+
+variable "n8n_log_streaming_destinations_secret_ref" {
+  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding the complete N8N_LOG_STREAMING_DESTINATIONS value: a JSON array of destination objects, in the same format n8n_log_streaming_destinations is JSON-encoded into. key defaults to \"destinations\" when omitted. Rendered into env.shared as a secretKeyRef, which chart 2.0 puts in each n8n container's env list instead of the env ConfigMap. The module never reads the referenced Secret's value, so destination credentials (webhook headers, Sentry DSNs) never enter Terraform state or the Helm release, and the module cannot validate the JSON either: a malformed value surfaces only in n8n's own startup logs. The module does not check that the Secret or key exists: a missing key shows up only as pods stuck in CreateContainerConfigError. Mutually exclusive with a non-empty n8n_log_streaming_destinations. Ignored when n8n_log_streaming_managed_by_env = false."
+  type = object({
+    name = string
+    key  = optional(string, "destinations")
+  })
+  default = null
+
+  # The cross-variable rule lives on this variable only (AGENTS.md: two
+  # variables cannot each reference the other in their validations).
+  # nonsensitive() exposes only whether the list is empty, not its contents.
+  validation {
+    condition     = var.n8n_log_streaming_destinations_secret_ref == null ? true : nonsensitive(length(var.n8n_log_streaming_destinations) == 0)
+    error_message = "Set at most one of n8n_log_streaming_destinations (non-empty) and n8n_log_streaming_destinations_secret_ref: both set N8N_LOG_STREAMING_DESTINATIONS."
+  }
+
+  validation {
+    condition = var.n8n_log_streaming_destinations_secret_ref == null ? true : (
+      can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", var.n8n_log_streaming_destinations_secret_ref.name)) &&
+      length(var.n8n_log_streaming_destinations_secret_ref.name) <= 253
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref.name must be a DNS-1123 subdomain, which is what Kubernetes requires of a Secret name: lowercase alphanumerics, hyphens and dots, 253 characters or fewer, where each dot-separated part starts and ends with an alphanumeric (e.g. \"n8n-log-streaming\")."
+  }
+
+  validation {
+    condition = var.n8n_log_streaming_destinations_secret_ref == null ? true : (
+      can(regex("^[-._a-zA-Z0-9]+$", var.n8n_log_streaming_destinations_secret_ref.key)) &&
+      length(var.n8n_log_streaming_destinations_secret_ref.key) <= 253 &&
+      !startswith(var.n8n_log_streaming_destinations_secret_ref.key, "..") &&
+      var.n8n_log_streaming_destinations_secret_ref.key != "."
+    )
+    error_message = "n8n_log_streaming_destinations_secret_ref.key must be a valid Kubernetes Secret data key: alphanumeric characters, '-', '_', or '.', 253 characters or fewer, not \".\" and not starting with \"..\" (Kubernetes rejects both)."
   }
 }
 
@@ -2074,7 +2152,7 @@ variable "n8n_worker_extra_env" {
 }
 
 variable "n8n_worker_pools" {
-  description = "EARLY ALPHA, SUBJECT TO CHANGE WITHOUT NOTICE: tracks n8n's own worker pools feature and the chart support for it, both alpha upstream. Labelled worker pools to run beside the chart's own unlabelled worker deployment. Each entry becomes one queueMode.workerGroups entry in the Helm release, which renders one Deployment (identical to the chart's worker pods but carrying N8N_WORKER_POOL_NAME) and one KEDA ScaledObject watching that pool's own `jobs-<name>` queue, so a pool autoscales on its own backlog rather than the default queue's. Requires n8n_worker_keda_enabled = true (the chart renders pool ScaledObjects only under release-wide KEDA scaling; see the validation on this variable). Requires an n8n_chart_version whose chart supports queueMode.workerGroups: that feature (n8n-io/n8n-hosting#189) is merged to the chart's preview/worker-pools branch but not released to a numbered chart version, and a chart lacking it accepts the key and renders nothing for it, so a precondition on the Helm release fails the plan for every chart version except a worker-pools preview build (a prerelease whose identifier contains \"workerpools\", taken at the caller's word) or one attested with n8n_worker_pools_chart_verified. It must also be chart major 2 or higher (n8n_chart_version's own validation requires that for every deployment): preview/worker-pools predates chart 2.0's env.shared/env.worker model and has not been rebased onto it, so no chart build that both renders this feature and passes that validation exists yet; this input cannot currently be used to deploy a working pool topology (see examples/worker-pools/README.md). Pools share the default worker's Redis TriggerAuthentication (n8n-redis-auth), so managed Memorystore AUTH and transit encryption work for pools the same way they do for the default worker. An official preview build can be published from that branch's Preview chart GitHub Action to oci://ghcr.io/n8n-io/n8n-helm-chart, this module's default n8n_chart_repository, at a version such as 2.0.0-preview.workerpools.1 once one exists, which is what to pin in n8n_chart_version. A pool has no concurrency input: n8n applies n8n_execution_concurrency_limit to every worker, pools included, emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker (not a chart value: executions.concurrency.productionLimit is retired, decision 0029), and ignores any per-worker --concurrency flag once it is set. extra_env reaches the chart as queueMode.workerGroups[*].extraEnv, a raw Kubernetes env list (verified against the published pre-2.0 preview build's templates/_worker.tpl): this preview line never adopted chart 2.0's env-map convention (n8n-io/n8n-hosting#250 and #189 are separate, unmerged branches), so extra_env passes through in its own native {name, value} shape rather than converting to a map. See examples/worker-pools/README.md for the exact command and a private-mirror fallback."
+  description = "EARLY ALPHA, SUBJECT TO CHANGE WITHOUT NOTICE: tracks n8n's own worker pools feature and the chart support for it, both alpha upstream. Labelled worker pools to run beside the chart's own unlabelled worker deployment. Each entry becomes one queueMode.workerGroups entry in the Helm release, which renders one Deployment (identical to the chart's worker pods but carrying N8N_WORKER_POOL_NAME) and one KEDA ScaledObject watching that pool's own `jobs-<name>` queue, so a pool autoscales on its own backlog rather than the default queue's. Requires n8n_worker_keda_enabled = true (the chart renders pool ScaledObjects only under release-wide KEDA scaling; see the validation on this variable). Requires an n8n_chart_version whose chart supports queueMode.workerGroups: that feature (n8n-io/n8n-hosting#189) is merged to the chart's preview/worker-pools branch but not released to a numbered chart version, and a stock chart 2.x rejects the key in its values schema (additionalProperties: false on queueMode), so the apply would fail at Helm render time; a precondition on the Helm release fails the plan earlier for every chart version except a worker-pools preview build (a prerelease whose identifier contains \"workerpools\", taken at the caller's word) or one attested with n8n_worker_pools_chart_verified. It must also be chart major 2 or higher (n8n_chart_version's own validation requires that for every deployment): preview/worker-pools predates chart 2.0's env.shared/env.worker model and has not been rebased onto it, so no chart build that both renders this feature and passes that validation exists yet; this input cannot currently be used to deploy a working pool topology (see examples/worker-pools/README.md). Pools share the default worker's Redis TriggerAuthentication (n8n-redis-auth), so managed Memorystore AUTH and transit encryption work for pools the same way they do for the default worker. An official preview build can be published from that branch's Preview chart GitHub Action to oci://ghcr.io/n8n-io/n8n-helm-chart, this module's default n8n_chart_repository, at a version such as 2.0.0-preview.workerpools.1 once one exists, which is what to pin in n8n_chart_version. A pool has no concurrency input: n8n applies n8n_execution_concurrency_limit to every worker, pools included, emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker (not a chart value: executions.concurrency.productionLimit is retired, decision 0029), and ignores any per-worker --concurrency flag once it is set. extra_env reaches the chart as queueMode.workerGroups[*].extraEnv, a raw Kubernetes env list (verified against the published pre-2.0 preview build's templates/_worker.tpl): this preview line never adopted chart 2.0's env-map convention (n8n-io/n8n-hosting#250 and #189 are separate, unmerged branches), so extra_env passes through in its own native {name, value} shape rather than converting to a map. See examples/worker-pools/README.md for the exact command and a private-mirror fallback."
   type = list(object({
     name         = string
     min_replicas = optional(number, 1)

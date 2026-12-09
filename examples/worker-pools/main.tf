@@ -94,9 +94,9 @@ module "n8n" {
   gke_node_max_per_zone = var.gke_node_max_per_zone
 
   # ── Worker pools ────────────────────────────────────────────────────────────
-  # Required by this example: the module default chart predates
-  # queueMode.workerGroups and would render no pools. See README.md, "Getting
-  # a chart that renders pools".
+  # Required by this example: the module default chart does not carry
+  # queueMode.workerGroups, and its values schema rejects the key. See
+  # README.md, "Getting a chart that renders pools".
   n8n_chart_version               = var.n8n_chart_version
   n8n_chart_repository            = var.n8n_chart_repository
   n8n_worker_pools_chart_verified = var.n8n_worker_pools_chart_verified

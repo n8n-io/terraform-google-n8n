@@ -218,9 +218,10 @@ namespace local regardless of ownership.
 Typed existing-Secret references cover every credential family:
 
 - `existing_n8n_core_secret_name`: the chart's core-Secret contract
-  (`N8N_ENCRYPTION_KEY` only; chart 2.0 no longer reads `N8N_HOST`,
-  `N8N_PORT`, or `N8N_PROTOCOL` from it). When set, the module creates no
-  core Secret and generates no encryption key.
+  (chart 2.0 reads only `N8N_ENCRYPTION_KEY`; keep `N8N_HOST`, `N8N_PORT`,
+  and `N8N_PROTOCOL` in the Secret until rolling back to chart 1.x is no
+  longer needed, because chart 1.x pods read them as required keys). When
+  set, the module creates no core Secret and generates no encryption key.
 - `n8n_license_key_secret_ref` or `n8n_license_cert_secret_ref`: the n8n
   Enterprise license (key or offline certificate), independent of the
   core-Secret decision. The two are mutually exclusive with each other and
@@ -233,11 +234,16 @@ Typed existing-Secret references cover every credential family:
   activation](../README.md#offline-license-activation) in the root README.
 - `n8n_database_password_secret_ref`, `redis_password_secret_ref`: as
   described above.
+- `n8n_otel_exporter_otlp_headers_secret_ref`,
+  `n8n_log_streaming_destinations_secret_ref`: the OTLP header string and
+  the log streaming destinations JSON, rendered through `env.shared` as
+  `secretKeyRef` entries so neither lands in the chart's env ConfigMap.
 - `gcs_hmac_secret_name`: the GCS HMAC secret, in BYO HMAC mode.
 
 The module never reads the contents of any referenced Secret; it only passes
 the reference through to the n8n Helm chart (or, for
-`n8n_license_cert_secret_ref`, into `env.shared`).
+`n8n_license_cert_secret_ref` and the two `*_secret_ref` inputs above, into
+`env.shared`).
 
 Workload Identity binds the n8n Kubernetes ServiceAccount to a Google service
 account regardless of GKE ownership, normalized to the effective (managed or

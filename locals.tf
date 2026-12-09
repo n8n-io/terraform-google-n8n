@@ -422,6 +422,41 @@ locals {
     }
   } : {}
 
+  # Secret-reference alternatives for two env values that usually carry
+  # credentials. A literal env.shared value lands in the chart's env
+  # ConfigMap (templates/_env.tpl: "Literals go in the ConfigMaps;
+  # references go in the explicit env list"), so anyone who can read
+  # ConfigMaps in the namespace could read it. A { secretKeyRef = {...} }
+  # value stays in the Secret and reaches each container through its
+  # explicit env list. Same reference shape as n8n_license_cert_env above.
+  # Each is mutually exclusive with its literal input (validated on the
+  # _secret_ref variable) and empty while its master switch is off, the same
+  # gating the literal gets in n8n.tf. Kept apart from the literal inputs,
+  # which are sensitive, so tests can assert these shapes directly, and
+  # merged into env.shared on their own because a reference value is an
+  # object, not a string.
+  n8n_otel_headers_secret_env = var.n8n_otel_exporter_otlp_headers_secret_ref == null ? {} : (
+    var.n8n_otel_enabled ? {
+      N8N_OTEL_EXPORTER_OTLP_HEADERS = {
+        secretKeyRef = {
+          name = var.n8n_otel_exporter_otlp_headers_secret_ref.name
+          key  = var.n8n_otel_exporter_otlp_headers_secret_ref.key
+        }
+      }
+    } : {}
+  )
+
+  n8n_log_streaming_destinations_secret_env = var.n8n_log_streaming_destinations_secret_ref == null ? {} : (
+    var.n8n_log_streaming_managed_by_env ? {
+      N8N_LOG_STREAMING_DESTINATIONS = {
+        secretKeyRef = {
+          name = var.n8n_log_streaming_destinations_secret_ref.name
+          key  = var.n8n_log_streaming_destinations_secret_ref.key
+        }
+      }
+    } : {}
+  )
+
   # Redis. ACL usernames are meaningful only on the external path; managed
   # Memorystore has no concept of one. manage_redis_secret/
   # effective_redis_password_secret_* mirror PostgreSQL's D7 password-source
