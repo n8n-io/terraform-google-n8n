@@ -129,11 +129,9 @@ processors do not migrate, but while they run they can take jobs and cause
 side effects (sent emails, API calls) that a database restore cannot undo.
 So stop every n8n pod before you restore.
 
-A live test verified the core of this sequence on GKE, from this module's
-chart 2.0 release back to its chart 1.16.0 release: stop the mains, restore
-the backup, apply the previous module version. In that test the workers and
-webhook processors kept running. Stopping them too, as below, is the safer
-order, but it was not part of the verified run.
+A live test on GKE ran these steps exactly as written, from this module's
+chart 2.0 release back to its chart 1.16.0 release, and n8n 2.x came back
+with the data from the backup.
 
 1. **Stop all n8n pods.** Executions in flight are interrupted, and webhooks
    fail until the rollback finishes, so plan a maintenance window. Pause the
@@ -152,17 +150,24 @@ order, but it was not part of the verified run.
      -l app.kubernetes.io/name=n8n,app.kubernetes.io/instance=n8n --timeout=10m
    ```
 
+   The `annotate` command can print two KEDA warnings, that
+   `PollingInterval` and `CooldownPeriod` are configured but not relevant.
+   They are harmless: KEDA notes that a paused ScaledObject does not poll.
+
 2. **Restore the backup you took before the upgrade.** A Cloud SQL restore
    replaces the **whole target instance**: every database on it returns to
    the time of the backup, and every change made since, including executions
    that ran on n8n 3.x, is lost. The module-managed instance holds only the
    n8n database unless you added others; check before you restore. Confirm
    the project, instance name and backup ID. A restore of a small database
-   took about 8 minutes in testing.
+   took 8 to 10 minutes in testing.
 
    ```bash
    gcloud sql backups restore <backup-id> --restore-instance=<instance-name>
    ```
+
+   The command asks for confirmation before it overwrites the instance. Add
+   `--quiet` to skip the prompt when you run it from a script.
 
    For an external PostgreSQL server, restore only the n8n database with
    that server's own tools.
@@ -173,7 +178,9 @@ order, but it was not part of the verified run.
    release added or changed (for example the task-runner token Secret). The
    restore itself shows only as refresh drift on the Cloud SQL instance.
    The Helm upgrade sets the main and webhook-processor replica counts again,
-   so those pods start on the restored database.
+   so those pods start on the restored database. Webhook processors accept
+   webhooks again from this point, but the workers stay paused until step 4,
+   so new jobs wait in the queue until then (about 40 seconds in testing).
 
    Module versions before this release always set `atomic = true` on the
    Helm release. If this apply fails, Helm rolls the release back to the

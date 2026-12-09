@@ -17,8 +17,8 @@ this project adheres to the stability contract in
   old release can start against a schema it cannot run on. Ports
   terraform-aws-n8n#224. The upgrade guide now has step-by-step rollback
   instructions (stop all n8n pods, restore the database, apply the previous
-  module version, resume the workers); a live test verified the core
-  sequence. See
+  module version, resume the workers), verified end to end in a live
+  test. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#rolling-back-to-n8n-2x).
 - `n8n_pruning_enabled` (bool, default `true`): maps to the chart's
   `executions.pruning.enabled` (`EXECUTIONS_DATA_PRUNE`). Chart 2.0 computes
