@@ -129,24 +129,34 @@ Resolved for most deployments: from provider 8.9.0 through this module's
 own `~> 8.9` floor (n8n-io/terraform-google-n8n#55), `gke.tf` no longer
 hardcodes `remove_default_node_pool`/`initial_node_count`, or the
 cluster-level `node_config` block. `local.gke_no_default_pool` is true for
-every `gke_release_channel` except `STABLE` with `gke_min_master_version`
-left empty, and in that (common) case `terraform plan` no longer prints
+`gke_release_channel` values `REGULAR`, `RAPID`, and `EXTENDED` (their own
+defaults are already at or above the floor), and for `STABLE`/`UNSPECIFIED`
+only when `gke_min_master_version` is set to a fully-qualified
+`1.<minor>.<patch>-gke.<build>` version that resolves at or above
+`1.36.4-gke.1469000`; a bare prefix such as `1.36` or `1.36.4` does not
+qualify on its own, because GKE can still resolve it to a patch/build below
+the floor. In that (common) `true` case, `terraform plan` no longer prints
 the deprecation warning (`terraform validate` never prints it for this
 attribute, in either case: Terraform's `validate`-time deprecation scan
 only matches a literal constant assignment, not a conditional expression).
-On an existing cluster, upgrading to this module version plans no change to
+On an existing cluster, upgrading to this module version does not replace
 `google_container_cluster.n8n`: the default node pool was already deleted
-by `remove_default_node_pool = true` on the first apply, and the removed
-fields are now simply unmanaged rather than re-sent with a different value
-(see [`docs/build-time-decisions.md`](./build-time-decisions.md) for the
-diff-suppression and `Optional`/`Computed` mechanics this relies on). A
-*new* cluster instead takes the no-default-pool create path, which needs
-GKE `1.36.4-gke.1469000` or later. `STABLE`'s own default control-plane
-version is currently below that floor, so `gke_release_channel = "STABLE"`
-with `gke_min_master_version` left empty still falls back to the pre-#55
+by `remove_default_node_pool = true` on the first apply. Moving from the
+pre-#55 legacy shape into the `true` branch does show one harmless,
+one-time in-place change, though: `remove_default_node_pool = true ->
+null`. **Verified live**; see [`docs/build-time-decisions.md`](./build-time-decisions.md)
+for the diff-suppression and `Optional`/`Computed` mechanics behind it, why
+no further plan shows that change again, and which provider/state
+combinations were actually tested. A *new* cluster instead takes the
+no-default-pool create path, which needs GKE `1.36.4-gke.1469000` or
+later. `STABLE`'s own default control-plane version is currently below
+that floor, so `gke_release_channel = "STABLE"` (or `"UNSPECIFIED"`) with
+`gke_min_master_version` left empty, or pinned to anything that does not
+parse at or above `1.36.4-gke.1469000`, still falls back to the pre-#55
 legacy shape and still prints the deprecation warning; set an explicit
-`gke_min_master_version`, or use `REGULAR`/`RAPID`/`EXTENDED`, to get the
-no-default-pool shape on `STABLE` too.
+`gke_min_master_version` that resolves to `1.36.4-gke.1469000` or later,
+or use `REGULAR`/`RAPID`/`EXTENDED`, to get the no-default-pool shape on
+`STABLE` too.
 
 ## Moving from KEDA chart 2.20.1 to 2.21.0
 

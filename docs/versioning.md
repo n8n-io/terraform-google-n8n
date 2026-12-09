@@ -65,13 +65,18 @@ Since n8n-io/terraform-google-n8n#55, `google_container_cluster.n8n` (`gke.tf`)
 creates the cluster without a default node pool at all when
 `local.gke_no_default_pool` is true, which needs a control-plane version of
 `1.36.4-gke.1469000` or later. `REGULAR`, `RAPID`, and `EXTENDED` currently
-default new clusters above that floor; `STABLE` currently does not, so
-`local.gke_no_default_pool` is false exactly when
-`gke_release_channel = "STABLE"` and `gke_min_master_version` is left empty,
-and `gke.tf` falls back to the pre-#55 legacy shape
+default new clusters at or above that floor, so they always take the
+`true` branch. `STABLE` and `UNSPECIFIED` have no default at or above the
+floor (`UNSPECIFIED` has no default at all), so for them
+`local.gke_no_default_pool` is true only when `gke_min_master_version` is
+an explicit, fully-qualified `1.<minor>.<patch>-gke.<build>` version that
+parses at or above `1.36.4-gke.1469000`; a bare prefix such as `1.36` or
+`1.36.4` does not qualify on its own, because GKE can still resolve it to a
+patch/build below the floor. Left empty, or pinned to anything that does
+not meet that rule, `gke.tf` falls back to the pre-#55 legacy shape
 (`remove_default_node_pool = true`, `initial_node_count = 1`, a
-cluster-level `node_config`) in that one case, accepting the provider's
-deprecation warning on `remove_default_node_pool` there. Check
+cluster-level `node_config`), accepting the provider's deprecation warning
+on `remove_default_node_pool` there. Check
 <https://docs.cloud.google.com/kubernetes-engine/docs/release-notes> for
 each channel's current default before relying on this table being current;
 once `STABLE`'s own default reaches the floor, `local.gke_no_default_pool`

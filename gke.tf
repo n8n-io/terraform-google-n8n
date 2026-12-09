@@ -48,16 +48,39 @@ locals {
   # create path below needs (checked against
   # https://docs.cloud.google.com/kubernetes-engine/docs/release-notes on
   # 2026-12-08: STABLE defaults new clusters to 1.35.8-gke.1796000; REGULAR,
-  # RAPID, and EXTENDED all default at or above the floor already). An
-  # explicit gke_min_master_version is the caller's own informed choice
-  # (docs/versioning.md's GKE version row already asks callers to confirm
-  # their channel still offers a pinned minor), so only the
-  # STABLE-with-no-override default combination falls back to the legacy
-  # shape (remove_default_node_pool = true, initial_node_count = 1, and a
-  # cluster-level node_config mirroring the managed node pool's own). Delete
-  # this local, the "else" branches it drives below, and this comment once
+  # RAPID, and EXTENDED all default at or above the floor already), and
+  # UNSPECIFIED (pinning a version outside any channel) has no default at
+  # all. So REGULAR/RAPID/EXTENDED always take the no-default-pool shape,
+  # and STABLE/UNSPECIFIED only take it when gke_min_master_version is an
+  # explicit, fully-qualified version ("1.<minor>.<patch>-gke.<build>") that
+  # parses at or above the floor: a bare prefix such as "1.36" or "1.36.4"
+  # does not qualify on its own, because GKE can still resolve it to a
+  # patch/build below the floor. Delete this local, the parsing locals below
+  # it, the "else" branches they drive further down, and this comment once
   # STABLE's own default reaches that floor.
-  gke_no_default_pool = !(var.gke_release_channel == "STABLE" && var.gke_min_master_version == "")
+  gke_min_master_version_parts = (
+    can(regex("^1\\.[0-9]+\\.[0-9]+-gke\\.[0-9]+$", var.gke_min_master_version))
+    ? regex("^1\\.([0-9]+)\\.([0-9]+)-gke\\.([0-9]+)$", var.gke_min_master_version)
+    : null
+  )
+
+  gke_min_master_version_at_or_above_floor = (
+    local.gke_min_master_version_parts != null && (
+      tonumber(local.gke_min_master_version_parts[0]) > 36 ||
+      (tonumber(local.gke_min_master_version_parts[0]) == 36 && tonumber(local.gke_min_master_version_parts[1]) > 4) ||
+      (
+        tonumber(local.gke_min_master_version_parts[0]) == 36 &&
+        tonumber(local.gke_min_master_version_parts[1]) == 4 &&
+        tonumber(local.gke_min_master_version_parts[2]) >= 1469000
+      )
+    )
+  )
+
+  gke_no_default_pool = (
+    contains(["REGULAR", "RAPID", "EXTENDED"], var.gke_release_channel)
+    ? true
+    : local.gke_min_master_version_at_or_above_floor
+  )
 }
 
 resource "google_container_cluster" "n8n" {
