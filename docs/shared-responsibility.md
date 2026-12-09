@@ -19,8 +19,10 @@ which layer ownership mode is selected.
 
 With `create_kubernetes_resources = false` the boundary moves further: the
 module creates nothing inside the cluster and makes no Kubernetes API call, so
-every row below that describes a controller, a Kubernetes Secret, the Ingress,
-or the n8n release becomes the caller's. See
+the controllers, Kubernetes Secrets, the Ingress object and its BackendConfig,
+FrontendConfig and ManagedCertificate, and the n8n release become the caller's.
+The static IP, Cloud DNS records, custom and self-signed certificates and the
+Cloud Armor policy stay module-managed. See
 [`docs/infrastructure-only.md`](./infrastructure-only.md).
 
 | Area | What the module does | What the caller owns | Related input / doc |

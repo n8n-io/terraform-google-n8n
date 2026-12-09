@@ -224,7 +224,7 @@ resource "kubernetes_deployment_v1" "redis_exporter" {
   # kubernetes_namespace.n8n on the create_namespace = true path (which itself
   # depends on google_container_node_pool.n8n), and none when the caller owns
   # the namespace.
-  depends_on = [kubernetes_namespace.n8n]
+  depends_on = [kubernetes_namespace.n8n, kubernetes_secret.n8n_redis_tls]
 }
 
 resource "kubernetes_service_v1" "redis_exporter" {

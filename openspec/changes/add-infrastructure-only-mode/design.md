@@ -95,7 +95,7 @@ unaffected.
    mock provider (the release depends on `kubernetes_namespace`), so Azure's
    in-suite byte-identity assertion may not be expressible here. Fallback: a
    plan test that the output is plan-known and decodes to the expected keys,
-   plus the live byte-identity check (design "Verification"). Open question 2.
+   plus the live byte-identity check (design "Verification"). Open question 1.
 
 4. **ServiceAccount and Workload Identity.** The Google side of Workload
    Identity (`google_service_account.n8n` and the `workloadIdentityUser`
@@ -140,7 +140,9 @@ unaffected.
    to add: the Memorystore AUTH string (`redis_auth_string`) and the
    Memorystore server CA (`redis_server_ca_pem`). `n8n_database_password` is
    `null` with `postgres_password_write_only = true`; the docs state the
-   operator must then set the password out of band.
+   operator must then create the Secret named by
+   `n8n_database_password_secret_ref` with the same password as
+   `postgres_password_wo`, or the DB secret reference resolves to nothing.
 
    `optional` on `secretKeyRef`s follows ownership as on Azure: refs to
    caller-owned Secrets are non-optional.
@@ -155,7 +157,9 @@ unaffected.
    a local shared by the `kubectl_manifest` and a new output
    (`n8n_backendconfig_manifest`, `n8n_frontendconfig_manifest`,
    `n8n_managed_certificate_manifest`, `n8n_keda_trigger_authentication_manifest`).
-   Not sensitive: they carry Secret names, not values. `managed_certificate`
+   Not sensitive: they carry Secret names, not values. The exception is
+   `n8n_keda_trigger_authentication_manifest`, which is `sensitive = true`
+   because it derives from sensitive inputs. `managed_certificate`
    and the Cloud Armor attachment in the BackendConfig are `null`/omitted
    exactly when the managed resource would not exist. This is *telling*, not
    asking: it follows Azure decision 6 and avoids hand-copied YAML that can
@@ -191,8 +195,10 @@ unaffected.
    (`kubernetes_secret.*`, namespace, PDBs, Ingress, `time_sleep`, KEDA
    `redis_*`) already carries a `count` and needs none; task 2 confirms. The
    `kubernetes_secret.n8n` count expression (`local.manage_core_secret`) and
-   `random_id.n8n_encryption_key` also gain the `&& create_kubernetes_resources`
-   term inside `locals`, not at the resource. `AGENTS.md` and `CHANGELOG.md`
+   `random_id.n8n_encryption_key` also gain the term, directly in each
+   resource's `count` (`&& var.create_kubernetes_resources`);
+   `local.manage_core_secret` stays ownership-neutral. `AGENTS.md` and
+   `CHANGELOG.md`
    must be checked for any "no `moved` blocks" statement and updated in the
    same change.
 
@@ -256,10 +262,8 @@ Same four layers as AWS and Azure, with the GKE caveats noted:
    the example README (controllers, Secrets, ServiceAccount, CRs from the
    manifest outputs, n8n from the values output, Ingress), smoke test, then the
    documented teardown order and `terraform destroy` with no orphans.
-   Operator rules: project `sa-deployment`, region `us-east4`, permanent Cloud
-   DNS zone `gcp-tpyodev-com`, `n8n_fqdn = pr<N>.gcp.tpyodev.com`, default
-   labels `sa-buddy`/`sa-dev` via `common_labels`; never push or open PRs
-   without approval.
+   Operator rules: use the operator's own project, region and permanent Cloud
+   DNS zone, a generic FQDN and the team's standard labels.
 
 ## Applicability against AWS #217 and Azure #102
 

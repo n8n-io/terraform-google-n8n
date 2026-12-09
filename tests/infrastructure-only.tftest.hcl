@@ -71,6 +71,9 @@ run "no_kubernetes_resource_is_planned" {
       length(kubernetes_secret.n8n_license) == 0 &&
       length(kubernetes_secret.n8n_db) == 0 &&
       length(kubernetes_secret.n8n_redis_tls) == 0 &&
+      length(kubernetes_secret.n8n_redis) == 0 &&
+      length(kubernetes_secret.n8n_redis_username) == 0 &&
+      length(kubernetes_secret_v1.n8n_ca_bundle) == 0 &&
       length(kubernetes_secret.n8n_s3) == 0 &&
       length(kubernetes_secret.redis_auth) == 0 &&
       length(kubernetes_secret_v1.n8n_task_runner_token) == 0 &&
@@ -325,6 +328,24 @@ run "literal_hmac_secret_is_rejected" {
   }
 
   expect_failures = [var.create_kubernetes_resources]
+}
+
+run "ignored_literals_on_module_managed_paths_are_accepted" {
+  command = plan
+
+  # With managed Cloud SQL and Memorystore, redis_password and
+  # n8n_database_password are ignored inputs: they never reach a Secret, so
+  # the mode has nothing to reject. The module's existing ignored-input
+  # checks still warn about them, as in the default mode.
+  variables {
+    redis_password        = "ignored-on-managed-redis"
+    n8n_database_password = "ignored-on-managed-postgres"
+  }
+
+  expect_failures = [
+    check.postgres_host_and_password_ignored_when_managed,
+    check.redis_external_settings_ignored_when_managed,
+  ]
 }
 
 run "secret_references_remain_accepted" {

@@ -46,9 +46,10 @@ run "operator_inputs_are_published_as_outputs" {
   }
 }
 
-# A caller-named license Secret flows to the Helm values reference; the
-# example's own default is the module's n8n-license-secret name.
-run "license_secret_reference_passthrough" {
+# A caller-named license Secret plans cleanly. The effective Secret name that
+# reaches the Helm values is asserted in the root suite
+# (tests/infrastructure-only.tftest.hcl), where the local is addressable.
+run "caller_named_license_secret_plans" {
   command = plan
 
   variables {
@@ -60,11 +61,11 @@ run "license_secret_reference_passthrough" {
 
   assert {
     condition     = output.n8n_url == "https://n8n.test.example.com"
-    error_message = "A caller-named license Secret must plan cleanly."
+    error_message = "A caller-named license Secret must be accepted by the example."
   }
 }
 
-run "additional_domains_and_backup_tuning_passthrough" {
+run "additional_domains_reach_hosts_and_backup_inputs_plan" {
   command = plan
 
   variables {

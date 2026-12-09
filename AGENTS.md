@@ -383,9 +383,9 @@ file. Use `command = plan` unless you specifically need apply semantics.
   `n8n_encryption_key`) is easy to miscount by hand into 63 or 65 characters.**
   Generate it instead: `python3 -c "import secrets; print(secrets.token_hex(32))"`.
 
-- **`create_kubernetes_resources = false` (infrastructure-only mode) gates
-  every Kubernetes-API resource with `&& var.create_kubernetes_resources` in its
-  `count`, and never reads a name from one.** The Helm values, KEDA's
+- **`create_kubernetes_resources = false` (infrastructure-only mode) adds
+  `var.create_kubernetes_resources` to the `count` of every Kubernetes-API
+  resource (as `&& var.create_kubernetes_resources` or a plain ternary), and never reads a name from one.** The Helm values, KEDA's
   `TriggerAuthentication` and the docs all reference Secret names, which come
   from `local.k8s_secret_names` (locals.tf), not from
   `kubernetes_secret.x[0].metadata[0].name`: with no instance the attribute

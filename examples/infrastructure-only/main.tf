@@ -6,10 +6,10 @@
 # walks through it with kubectl and helm.
 #
 # What stays module-managed: VPC, GKE cluster and node pool, Cloud SQL,
-# Memorystore (AUTH and TLS on by default), GCS and its HMAC key, KMS, the
+# Memorystore (AUTH and TLS off by default), GCS and its HMAC key, KMS, the
 # Workload Identity binding, the global static IP, the Cloud DNS A-record when
-# cloud_dns_zone_name is set, and the Google-managed certificate material the
-# Ingress will reference. What becomes yours: KEDA, the namespace, every
+# cloud_dns_zone_name is set, and, for tls_mode = custom or self_signed, the
+# pre-shared certificate the Ingress will reference. What becomes yours: KEDA, the namespace, every
 # Secret, the n8n Helm release, the BackendConfig/FrontendConfig/
 # ManagedCertificate/TriggerAuthentication objects, the webhook HPA and
 # PodDisruptionBudgets, and the Ingress.

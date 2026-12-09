@@ -61,12 +61,12 @@ Touches `variables.tf`, `locals.tf`, `n8n.tf`, `crds.tf`, `keda.tf`,
 `scaling.tf`, `observability.tf`, `controllers.tf`, `dns.tf` (read-only
 review; no gating change expected), `outputs.tf`, a new `refactoring.tf`,
 `modules/controllers` (no new input expected), `tests/`, a new example,
-`docs/`, `AGENTS.md`, `CHANGELOG.md` (Added, with an upgrade note because
+`docs/`, `README.md`, `AGENTS.md`, `CHANGELOG.md` (Added, with an upgrade note because
 addresses change), `.github/workflows/terraform-tests.yml`,
 `.github/ISSUE_TEMPLATE/bug.yml`, `Taskfile.yml`, and
 `scripts/check-example-parity.sh`.
 
-**Stability:** minor-only. Several resources gain a `count`, so their
+**Stability:** minor-only. Three resources gain a `count`, so their
 addresses change; `moved` blocks cover each one. No default, input, or output
 is removed. Setting the switch to `false` on a live deployment is
 destructive and has no migration path; the docs say so.

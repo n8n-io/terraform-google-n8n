@@ -70,9 +70,12 @@ KEY="$(openssl rand -hex 32)"
 printf '%s' "$KEY" | kubectl -n "$NS" create secret generic n8n-enterprise-secrets \
   --from-file=N8N_ENCRYPTION_KEY=/dev/stdin
 
-# License activation key (the name and key of n8n_license_key_secret_ref).
-printf '%s' "$N8N_LICENSE_KEY" | kubectl -n "$NS" create secret generic n8n-license-secret \
-  --from-file=license-key=/dev/stdin
+# License activation key. Use the name and key you set in
+# n8n_license_key_secret_ref (defaults: n8n-license-secret / license-key).
+LICENSE_SECRET=n8n-license-secret
+LICENSE_FIELD=license-key
+printf '%s' "$N8N_LICENSE_KEY" | kubectl -n "$NS" create secret generic "$LICENSE_SECRET" \
+  --from-file="$LICENSE_FIELD"=/dev/stdin
 
 # Task-runner auth token.
 openssl rand -hex 16 | tr -d '\n' | kubectl -n "$NS" create secret generic n8n-task-runner-token \
@@ -133,23 +136,10 @@ rm /tmp/n8n-values.yaml
 This is for the default OCI repository. For an `https://` chart repository use
 `--repo "$(terraform output -raw n8n_chart_repository)"` with chart name `n8n`.
 
-If you set `n8n_image_pull_secrets`, create the ServiceAccount first: the chart
-does not create it in that case. Its name is `terraform output -raw
-n8n_service_account_name` (`n8n-pull`) and it must carry the Workload Identity
-annotation, or the pods fall back to the node's identity:
-
-```bash
-kubectl -n "$NS" apply -f - <<EOF
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: $(terraform output -raw n8n_service_account_name)
-  annotations:
-    iam.gke.io/gcp-service-account: $(terraform output -raw workload_identity_service_account)
-imagePullSecrets:
-  - name: registry-credentials
-EOF
-```
+This example does not forward `n8n_image_pull_secrets`. If you add that
+passthrough to your own root, the chart stops creating the ServiceAccount and
+you create it yourself with the Workload Identity annotation; see
+[ServiceAccount and Workload Identity](../../docs/infrastructure-only.md#serviceaccount-and-workload-identity).
 
 ### 6. Create the Ingress
 
@@ -194,7 +184,8 @@ Optional, as the module would create them: a CPU HorizontalPodAutoscaler for the
 
 The Google-managed certificate provisions once the A-record points at
 `static_ip` (a few minutes). Then run
-[`tests/scripts/smoke-test.sh`](../../tests/scripts/README.md) from this
+`../../tests/scripts/smoke-test.sh` (see
+[`tests/scripts/README.md`](../../tests/scripts/README.md)) from this
 directory, with `N8N_API_KEY` set.
 
 ### Teardown

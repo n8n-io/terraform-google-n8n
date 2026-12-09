@@ -18,7 +18,7 @@ output "n8n_kube_namespace" {
   value       = module.n8n.n8n_kube_namespace
 }
 
-# ── What you install n8n from (README steps 3-8) ─────────────────────────────
+# ── What you install n8n from (README steps 3-7) ─────────────────────────────
 
 output "n8n_helm_values" {
   description = "Helm values for the n8n chart, exactly as the module would pass them to its own release. Sensitive."

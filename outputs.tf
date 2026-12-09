@@ -199,7 +199,7 @@ output "n8n_ingress_hosts" {
 # default mode too, so the same values can be read there.
 
 output "n8n_helm_values" {
-  description = "The exact Helm values the module passes to its own helm_release.n8n, as a YAML document: pipe it to `helm upgrade --install --values -`. Use it with create_kubernetes_resources = false, where the module installs nothing and the operator installs the chart from n8n_chart_repository at n8n_chart_version. Its content follows n8n_chart_version. Sensitive: it carries Redis and PostgreSQL endpoints and Secret names. The values reference Secrets the operator must create first; see docs/infrastructure-only.md."
+  description = "The exact Helm values the module passes to its own helm_release.n8n, as a YAML document: pipe `terraform output -raw n8n_helm_values` to `helm upgrade --install --values -`. Use it with create_kubernetes_resources = false, where the module installs nothing and the operator installs the chart from n8n_chart_repository at n8n_chart_version. Its content follows n8n_chart_version. Sensitive: it carries Redis and PostgreSQL endpoints and Secret names. The values reference Secrets the operator must create first; see docs/infrastructure-only.md."
   value       = yamlencode(local.n8n_helm_values)
   sensitive   = true
 

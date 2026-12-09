@@ -246,18 +246,18 @@ variable "create_kubernetes_resources" {
   }
 
   validation {
-    condition     = var.create_kubernetes_resources || var.redis_password == null
-    error_message = "redis_password must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use redis_password_secret_ref."
+    condition     = var.create_kubernetes_resources || var.create_redis_instance || var.redis_password == null
+    error_message = "redis_password must be null when create_kubernetes_resources = false and Redis is external (create_redis_instance = false): the module creates no Kubernetes Secret to hold it. Use redis_password_secret_ref."
   }
 
   validation {
-    condition     = var.create_kubernetes_resources || var.n8n_database_password == null
-    error_message = "n8n_database_password must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use n8n_database_password_secret_ref."
+    condition     = var.create_kubernetes_resources || var.create_postgres_instance || var.n8n_database_password == null
+    error_message = "n8n_database_password must be null when create_kubernetes_resources = false and the database is external (create_postgres_instance = false): the module creates no Kubernetes Secret to hold it. Use n8n_database_password_secret_ref."
   }
 
   validation {
-    condition     = var.create_kubernetes_resources || var.gcs_hmac_secret == ""
-    error_message = "gcs_hmac_secret must be empty when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use gcs_hmac_secret_name."
+    condition     = var.create_kubernetes_resources || var.gcs_hmac_service_account_email == "" || var.gcs_hmac_secret == ""
+    error_message = "gcs_hmac_secret must be empty when create_kubernetes_resources = false and the HMAC key is bring-your-own (gcs_hmac_service_account_email set): the module creates no Kubernetes Secret to hold it. Use gcs_hmac_secret_name."
   }
 }
 
