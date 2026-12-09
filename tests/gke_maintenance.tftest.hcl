@@ -189,6 +189,24 @@ run "recurring_window_bad_end_time_rejected" {
   ]
 }
 
+# ── Recurrence without a FREQ= prefix is rejected ───────────────────────────
+
+run "recurring_window_bad_recurrence_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "WEEKLY"
+    }
+  }
+
+  expect_failures = [
+    var.gke_maintenance_recurring_window,
+  ]
+}
+
 # ── Malformed exclusion timestamps are rejected ──────────────────────────────
 
 run "exclusion_bad_start_time_rejected" {

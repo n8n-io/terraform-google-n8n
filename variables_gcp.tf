@@ -1100,7 +1100,7 @@ variable "gke_min_master_version" {
 }
 
 variable "gke_maintenance_recurring_window" {
-  description = "Recurring maintenance window for the GKE cluster (google_container_cluster.maintenance_policy.recurring_window). Non-emergency node and control-plane maintenance is scheduled inside this window rather than at GKE's discretion, so a node-pool upgrade's surge-and-drain (which restarts n8n mains, workers, and webhook processors) lands at a predictable, caller-chosen time instead of whenever GKE schedules it. null (the default) omits the block entirely and leaves scheduling to GKE; the plan is unchanged either way. start_time and end_time are RFC3339 timestamps (the date of start_time is the window's first occurrence; end_time's date only sets the window's duration, GKE recurs it per recurrence). recurrence is an RFC5545 RRULE (e.g. \"FREQ=WEEKLY;BYDAY=SA\" for every Saturday). Ignored when create_gke = false."
+  description = "Recurring maintenance window for the GKE cluster (google_container_cluster.maintenance_policy.recurring_window). Non-emergency node and control-plane maintenance is scheduled inside this window rather than at GKE's discretion, so a node-pool upgrade's surge-and-drain (which restarts n8n mains, workers, and webhook processors) lands at a predictable, caller-chosen time instead of whenever GKE schedules it. null (the default) omits the block entirely and leaves scheduling to GKE; the plan is unchanged either way. start_time and end_time are RFC3339 timestamps (the date of start_time is the window's first occurrence; end_time's date only sets the window's duration, GKE recurs it per recurrence). recurrence is an RFC5545 RRULE starting with \"FREQ=\" (e.g. \"FREQ=WEEKLY;BYDAY=SA\" for every Saturday). Ignored when create_gke = false."
   type = object({
     start_time = string
     end_time   = string
@@ -1119,8 +1119,8 @@ variable "gke_maintenance_recurring_window" {
   }
 
   validation {
-    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || trimspace(var.gke_maintenance_recurring_window.recurrence) != ""
-    error_message = "gke_maintenance_recurring_window.recurrence must be a non-empty RFC5545 RRULE, e.g. \"FREQ=WEEKLY;BYDAY=SA\"."
+    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || can(regex("^FREQ=", trimspace(var.gke_maintenance_recurring_window.recurrence)))
+    error_message = "gke_maintenance_recurring_window.recurrence must be an RFC5545 RRULE starting with \"FREQ=\", e.g. \"FREQ=WEEKLY;BYDAY=SA\"."
   }
 }
 
