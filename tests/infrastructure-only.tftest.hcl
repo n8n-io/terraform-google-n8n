@@ -421,3 +421,64 @@ run "default_mode_reports_the_image_rule_on_the_release_only" {
   # release here fails the run if the output also reported the failure.
   expect_failures = [helm_release.n8n]
 }
+
+# ── Gaps found comparing with the AWS and Azure modes ─────────────────────────
+
+run "operator_owned_keda_needs_no_attestation" {
+  command = plan
+
+  # The operator owns KEDA by construction, so the existing-KEDA attestation
+  # that the default mode demands is waived (Azure parity).
+  variables {
+    install_keda            = false
+    n8n_worker_keda_enabled = true
+  }
+
+  assert {
+    condition     = length(helm_release.n8n) == 0
+    error_message = "install_keda = false with worker KEDA and no attestation must plan in infrastructure-only mode."
+  }
+}
+
+run "default_mode_still_requires_the_keda_attestation" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = true
+    n8n_license_key             = "test-license-key-not-real"
+    n8n_license_key_secret_ref  = null
+    install_keda                = false
+    n8n_worker_keda_enabled     = true
+  }
+
+  expect_failures = [var.existing_keda_prerequisites_attestation]
+}
+
+run "extra_ca_pem_is_published_for_the_operator_secret" {
+  command = plan
+
+  variables {
+    n8n_extra_ca_pem = "-----BEGIN CERTIFICATE-----\nMIIBproxycaA\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition     = nonsensitive(output.n8n_ca_bundle_pem) != null && output.n8n_secret_names.ca_bundle == "n8n-ca-bundle-secret"
+    error_message = "With n8n_extra_ca_pem set, n8n_ca_bundle_pem must carry the PEM and n8n_secret_names the Secret to create."
+  }
+}
+
+run "existing_cluster_plans_without_kubernetes_access" {
+  command = plan
+
+  variables {
+    create_gke                             = false
+    existing_gke_cluster_name              = "shared-cluster"
+    existing_gke_prerequisites_attestation = true
+    existing_gke_workload_identity_pool    = "other-project.svc.id.goog"
+  }
+
+  assert {
+    condition     = length(helm_release.n8n) == 0 && length(kubernetes_namespace.n8n) == 0 && length(google_container_cluster.n8n) == 0
+    error_message = "On an existing cluster the mode must still create no Kubernetes object and no cluster."
+  }
+}

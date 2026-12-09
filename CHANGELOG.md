@@ -18,7 +18,8 @@ this project adheres to the stability contract in
   `n8n_chart_repository` and `n8n_chart_version`; the release's two plan-time
   preconditions (worker-pool chart support, n8n 3.x image) are mirrored on
   `n8n_helm_values`, so they still apply with no release. The mode overrides
-  `install_keda`, `create_pd_balanced_storage_class`, `create_namespace`, the
+  `install_keda` (waiving `existing_keda_prerequisites_attestation`),
+  `create_pd_balanced_storage_class`, `create_namespace`, the
   webhook HPA and PodDisruptionBudget toggles, `redis_exporter_enabled` and
   every Secret-creating toggle, silently. The static IP, Cloud DNS records,
   certificate material and Cloud Armor policy stay module-managed and keep

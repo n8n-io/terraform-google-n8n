@@ -78,6 +78,37 @@ own inputs. The module does not grant cluster access to an operator identity
 replaces (a chart that renders `queueMode.workerGroups` for `n8n_worker_pools`;
 an n8n 3.x image for chart 2.x), so a bad combination still fails the plan.
 
+## Controllers and cluster access
+
+GKE provides node autoscaling and the Ingress controller itself, so KEDA is the
+only controller the module would install. Install it before n8n: the values set
+`keda.enabled`, so the chart renders a worker `ScaledObject`.
+
+| Controller | Namespace | Chart the module would install |
+|---|---|---|
+| KEDA | `keda` | `keda` from `keda_chart_repository`, version `keda_chart_version` |
+
+KEDA must be able to read Secrets in the n8n namespace when Redis uses AUTH,
+which is the KEDA chart's default. `existing_keda_prerequisites_attestation` is
+not needed in this mode.
+
+The identity that ran `terraform apply` is not granted any cluster role. An
+operator with another identity needs access to the cluster (for example
+`roles/container.developer`) and a network path to the control plane; see
+`gke_control_plane_authorized_networks` and `gke_enable_private_endpoint`.
+
+The Helm values are sensitive. Literal `n8n_extra_env` entries, and a literal
+`n8n_otel_exporter_otlp_headers` or `n8n_log_streaming_destinations`, render
+into them (chart 2.0 puts those in the n8n ConfigMap). Use the matching
+`*_secret_ref` inputs, and check the values before committing them to a
+repository that Argo CD or Flux reads.
+
+`terraform init` still installs the `kubernetes`, `helm` and `kubectl`
+providers because the module declares them. The calling configuration needs no
+provider block for them and no cluster credentials. The two plan-time checks on
+`n8n_helm_values` cover only the `n8n_chart_version` the module was given; it
+cannot see which chart version the operator installs.
+
 ## Secrets you create
 
 The Helm values reference these names. A `*_secret_ref` input replaces the
@@ -182,3 +213,27 @@ deletes the Ingress and pauses 60 seconds for the load balancer to release; with
 an operator-owned Ingress it cannot, and the static IP, Cloud Armor policy and
 VPC fail to delete while the load balancer still uses them. Then uninstall n8n
 and KEDA, delete the namespace, and follow [`destroy-cleanup.md`](./destroy-cleanup.md).
+
+## What is and is not verified
+
+The module's tests replace every provider with a mock. They show which
+resources the module plans and what the values contain.
+
+Live, on a real Google Cloud project (`us-east4`, chart 2.0.0):
+
+- **Default mode, in-place upgrade.** `examples/small` was applied from `main`,
+  then planned and applied from this change: 0 to add, change or destroy, with
+  only the three `moved` notices. The Helm revision, pods, Secret
+  resource versions, Ingress IP and values hash were unchanged, and
+  `n8n_helm_values` and the BackendConfig, FrontendConfig and ManagedCertificate
+  outputs matched the live release and objects.
+- **Infrastructure-only mode.** `examples/infrastructure-only` created 31
+  resources and none of them Kubernetes. The plan was empty before and after
+  the operator install, `helm get values` matched `n8n_helm_values`, the pods
+  became Ready, and HTTPS answered. Deleting the Ingress first let
+  `terraform destroy` finish on its first run.
+
+Not exercised live: the TriggerAuthentication manifest and the Redis AUTH and
+CA Secrets (Redis authentication and in-transit encryption were off),
+`n8n_extra_ca_pem`, `n8n_image_pull_secrets`, and an existing cluster
+(`create_gke = false`). Plan-time tests cover those paths.

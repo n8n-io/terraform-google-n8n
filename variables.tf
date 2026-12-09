@@ -368,7 +368,7 @@ variable "keda_chart_version" {
 # modules/controllers/variables.tf for the submodule's own contract.
 
 variable "install_keda" {
-  description = "When true (the default), the module installs and manages the KEDA Helm release via modules/controllers before creating n8n worker ScaledObjects. Set to false to use an existing KEDA installation; existing_keda_prerequisites_attestation must then be true whenever n8n_worker_keda_enabled = true."
+  description = "When true (the default), the module installs and manages the KEDA Helm release via modules/controllers before creating n8n worker ScaledObjects. Set to false to use an existing KEDA installation; existing_keda_prerequisites_attestation must then be true whenever n8n_worker_keda_enabled = true. Overridden to false (and the attestation waived) when create_kubernetes_resources = false: the operator owns KEDA by construction."
   type        = bool
   default     = true
   nullable    = false
@@ -379,13 +379,13 @@ variable "install_keda" {
 # a use.
 # tflint-ignore: terraform_unused_declarations
 variable "existing_keda_prerequisites_attestation" {
-  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise."
+  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise, and when create_kubernetes_resources = false (the operator owns KEDA)."
   type        = bool
   default     = false
   nullable    = false
 
   validation {
-    condition     = var.install_keda || !var.n8n_worker_keda_enabled || var.existing_keda_prerequisites_attestation
+    condition     = !var.create_kubernetes_resources || var.install_keda || !var.n8n_worker_keda_enabled || var.existing_keda_prerequisites_attestation
     error_message = "existing_keda_prerequisites_attestation must be true when install_keda = false and n8n_worker_keda_enabled = true, confirming a compatible KEDA operator and CRDs already exist on the cluster."
   }
 }
