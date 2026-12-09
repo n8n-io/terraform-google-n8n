@@ -18,7 +18,7 @@ cloud_dns_zone_name  = "my-cloud-dns-zone"            # empty = manage the A-rec
 # branch but not released. It must also be a chart 2.x prerelease: the
 # module's automatic prerelease exemption requires chart major 2 or higher,
 # because a pre-2.0 preview predates the chart 2.0 env.shared/env.worker
-# model and would leave n8n unconfigured. preview/worker-pools has not been
+# model and would leave n8n misconfigured. preview/worker-pools has not been
 # rebased onto that model, so no chart 2.x build of this feature exists yet
 # -- this example cannot currently be deployed. Once one does, it would be an
 # official prerelease published from the branch via n8n-io/n8n-hosting#191's

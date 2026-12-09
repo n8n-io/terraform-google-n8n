@@ -86,7 +86,7 @@ variable "gke_node_max_per_zone" {
 # ── Worker pools (EARLY ALPHA) ───────────────────────────────────────────────
 
 variable "n8n_chart_version" {
-  description = "n8n Helm chart version to deploy, passed to the module's n8n_chart_version. Required by this example because the module default does not carry queueMode.workerGroups, and its values schema rejects the key. Must also be chart major 2 or higher (e.g. 2.0.0-preview.workerpools.1), enforced by the validation below: the module requires it for every deployment, not just this example, since a chart 1.x silently ignores the chart 2.0 env.shared/env.worker values this module sends and n8n would start unconfigured. No chart 2.x build of preview/worker-pools exists yet, so this example cannot currently be deployed; pin the first release that carries the feature once it exists, or a chart 2.x prerelease build (a prerelease whose identifier contains \"workerpools\", published to n8n_chart_repository's default via n8n-io/n8n-hosting's Preview chart GitHub Action, or to a registry you control) once one is published. An existing n8n_worker_pools deployment cannot upgrade its module pin past 0.2.0 until then: n8n_chart_version's chart-major-2 requirement is unconditional, so the 0.2.0-era 1.11.0-based preview chart now fails plan outright on this module version. See README.md, \"Getting a chart that renders pools\"."
+  description = "n8n Helm chart version to deploy, passed to the module's n8n_chart_version. Required by this example because the module default does not carry queueMode.workerGroups, and its values schema rejects the key. Must also be chart major 2 or higher (e.g. 2.0.0-preview.workerpools.1), enforced by the validation below: the module requires it for every deployment, not just this example, since a chart 1.x silently ignores the chart 2.0 env.shared/env.worker values this module sends and n8n would start misconfigured. No chart 2.x build of preview/worker-pools exists yet, so this example cannot currently be deployed; pin the first release that carries the feature once it exists, or a chart 2.x prerelease build (a prerelease whose identifier contains \"workerpools\", published to n8n_chart_repository's default via n8n-io/n8n-hosting's Preview chart GitHub Action, or to a registry you control) once one is published. An existing n8n_worker_pools deployment cannot upgrade its module pin past 0.2.0 until then: n8n_chart_version's chart-major-2 requirement is unconditional, so the 0.2.0-era 1.11.0-based preview chart now fails plan outright on this module version. See README.md, \"Getting a chart that renders pools\"."
   type        = string
   nullable    = false
 
@@ -103,6 +103,13 @@ variable "n8n_chart_version" {
     # Guarded by the SemVer-format validation above, same reasoning as there.
     condition     = can(regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\\+[0-9a-zA-Z-]+(\\.[0-9a-zA-Z-]+)*)?$", var.n8n_chart_version)) ? tonumber(split(".", var.n8n_chart_version)[0]) >= 2 : true
     error_message = "n8n_chart_version must be chart major 2 or higher. The module requires it for every deployment (see the root module's own n8n_chart_version validation), and this example additionally needs a chart that renders queueMode.workerGroups on top of it."
+  }
+
+  validation {
+    # Keep in sync with the module root's 2.0.0-rc.N rejection, so an
+    # unsupported pin fails at this example's own input boundary.
+    condition     = !can(regex("^2\\.0\\.0-rc\\.", var.n8n_chart_version))
+    error_message = "n8n_chart_version 2.0.0-rc.N is a release candidate the module does not support: its values target the stable 2.0.0 chart, which the candidates do not render correctly. Use a chart 2.x worker-pools preview build such as 2.0.0-preview.workerpools.1."
   }
 }
 

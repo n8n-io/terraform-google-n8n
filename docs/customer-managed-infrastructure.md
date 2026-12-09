@@ -238,6 +238,9 @@ Typed existing-Secret references cover every credential family:
   `n8n_log_streaming_destinations_secret_ref`: the OTLP header string and
   the log streaming destinations JSON, rendered through `env.shared` as
   `secretKeyRef` entries so neither lands in the chart's env ConfigMap.
+  Each renders only while its feature switch is on (`n8n_otel_enabled`,
+  `n8n_log_streaming_managed_by_env`) and is ignored, with a plan-time
+  warning, otherwise.
 - `gcs_hmac_secret_name`: the GCS HMAC secret, in BYO HMAC mode.
 
 The module never reads the contents of any referenced Secret; it only passes

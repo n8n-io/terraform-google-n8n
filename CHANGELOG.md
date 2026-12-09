@@ -25,9 +25,9 @@ this project adheres to the stability contract in
   plan time (a new `validation` block), not just a soft warning in the
   variable description. The module sends n8n's environment through chart
   2.0's `env.shared`/`env.worker` maps unconditionally; a chart 1.x ignores
-  both in favor of its own pre-2.0 `config.extraEnv` list, so n8n would
-  start with no database, Redis, encryption key, or any other
-  configuration at all, not just a degraded subset. Mirrors
+  both in favor of its own pre-2.0 `config.extraEnv` list, so every
+  setting the module delivers through those maps would be silently
+  dropped and n8n would start misconfigured. Chart 1.x is unsupported. Mirrors
   terraform-aws-n8n#206 and terraform-azurerm-n8n#91. **Known limitation:**
   `examples/worker-pools` cannot currently be deployed as a result: its
   feature (`queueMode.workerGroups`, n8n-io/n8n-hosting#189) exists only on

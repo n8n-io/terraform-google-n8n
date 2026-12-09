@@ -41,7 +41,7 @@
 # chart major 2 or higher: the module's own n8n_chart_version validation
 # (variables.tf) requires that for every deployment, since a chart 1.x
 # silently ignores the env.shared/env.worker values this module sends and
-# n8n would start unconfigured. n8n-io/n8n-hosting#191 registered a
+# n8n would start misconfigured. n8n-io/n8n-hosting#191 registered a
 # `Preview chart` GitHub Action on that repo's main branch that packages
 # preview/worker-pools and publishes an official prerelease build to
 # oci://ghcr.io/n8n-io/n8n-helm-chart (this module's default

@@ -50,6 +50,17 @@ run "chart_version_rejects_a_pre_2_0_prerelease" {
   expect_failures = [var.n8n_chart_version]
 }
 
+# Mirrors the module root's 2.0.0-rc.N rejection at this example's own input.
+run "chart_version_rejects_a_2_0_0_release_candidate" {
+  command = plan
+
+  variables {
+    n8n_chart_version = "2.0.0-rc.2"
+  }
+
+  expect_failures = [var.n8n_chart_version]
+}
+
 run "defaults_produce_valid_plan" {
   command = plan
 
