@@ -136,6 +136,13 @@ pass() {
 # `  name: <name>` line in its own manifest block, so every assertion below
 # is per-object: a role with a missing entry cannot be hidden by a duplicate
 # on another role. Each rendered document is delimited by helm's own `---`.
+#
+# Readers of a pipe must consume all of their input (no `head -1`,
+# `grep -q`, or awk `exit` on a pipe): under `set -o pipefail`, a reader that
+# exits early can kill the writer with SIGPIPE, failing the pipeline with
+# exit code 141 and aborting the script silently, depending on timing. Use
+# `sed -n 1p`, `grep ... >/dev/null`, a here-string (`<<<"$block"`), or an
+# awk `done` flag instead.
 manifest_block() {
   awk -v kind="kind: $2" -v name="  name: $3" '
     /^---$/ { if (found) exit; in_kind = 0; found = 0; next }
@@ -148,7 +155,7 @@ manifest_block() {
 # assert_deployment_replicas <file> <deployment-name> <expected-replica-count>
 assert_deployment_replicas() {
   local file="$1" name="$2" expected="$3" actual
-  actual="$(manifest_block "$file" Deployment "$name" | sed -nE 's/^  replicas: (.*)$/\1/p' | head -1)"
+  actual="$(manifest_block "$file" Deployment "$name" | sed -nE 's/^  replicas: (.*)$/\1/p' | sed -n 1p)"
   if [ "$actual" = "$expected" ]; then
     pass "Deployment/${name} replicas == ${expected}"
   else
@@ -160,7 +167,7 @@ assert_deployment_replicas() {
 assert_service_annotation() {
   local file="$1" name="$2" key="$3" expected="$4" block
   block="$(manifest_block "$file" Service "$name")"
-  if echo "$block" | grep -qF "${key}: '${expected}'" || echo "$block" | grep -qF "${key}: \"${expected}\""; then
+  if grep -qF "${key}: '${expected}'" <<<"$block" || grep -qF "${key}: \"${expected}\"" <<<"$block"; then
     pass "Service/${name} carries annotation ${key}"
   else
     fail "Service/${name} is missing annotation ${key}=${expected}"
@@ -172,7 +179,7 @@ assert_service_annotation() {
 assert_configmap_value() {
   local file="$1" cmname="$2" key="$3" expected="$4" block
   block="$(manifest_block "$file" ConfigMap "$cmname")"
-  if echo "$block" | grep -qxF "  ${key}: ${expected}" || echo "$block" | grep -qxF "  ${key}: \"${expected}\""; then
+  if grep -qxF "  ${key}: ${expected}" <<<"$block" || grep -qxF "  ${key}: \"${expected}\"" <<<"$block"; then
     pass "ConfigMap/${cmname} ${key} == ${expected}"
   else
     fail "ConfigMap/${cmname} ${key}: expected ${expected}, not found"
@@ -183,7 +190,7 @@ assert_configmap_value() {
 assert_configmap_key_absent() {
   local file="$1" cmname="$2" key="$3" block
   block="$(manifest_block "$file" ConfigMap "$cmname")"
-  if echo "$block" | grep -q "^  ${key}:"; then
+  if grep -q "^  ${key}:" <<<"$block"; then
     fail "ConfigMap/${cmname} unexpectedly renders ${key}"
   else
     pass "ConfigMap/${cmname} renders no ${key}"
@@ -619,9 +626,10 @@ else
   assert_deployment_strategy() {
     local file="$1" name="$2" expected="$3" actual
     actual="$(manifest_block "$file" Deployment "$name" | awk '
+      done { next }
       /^  strategy:/ { in_strategy = 1; next }
-      in_strategy && /^    type:/ { print $2; exit }
-      /^  selector:/ { exit }
+      in_strategy && /^    type:/ { print $2; done = 1 }
+      /^  selector:/ { done = 1 }
     ')"
     if [ "$actual" = "$expected" ]; then
       pass "Deployment/${name} strategy.type == '${expected:-<absent>}'"
@@ -687,7 +695,7 @@ EOF
     # chart (>= 1.13.0, n8n-hosting#201) omit the worker Deployment's
     # `replicas` and leave the count to the ScaledObject; the webhook
     # processor below has no chart-side owner here and keeps its count.
-    ES_WORKER_REPLICAS="$(manifest_block "$ES_RENDERED" Deployment n8n-worker | sed -nE 's/^  replicas: (.*)$/\1/p' | head -1)"
+    ES_WORKER_REPLICAS="$(manifest_block "$ES_RENDERED" Deployment n8n-worker | sed -nE 's/^  replicas: (.*)$/\1/p' | sed -n 1p)"
     if [ -z "$ES_WORKER_REPLICAS" ]; then
       pass "election staging (keda on): Deployment/n8n-worker renders no replicas field (KEDA owns the count)"
     else
@@ -733,9 +741,10 @@ assert_configmap_value "$RENDERED" "n8n-main" "N8N_MULTI_MAIN_SETUP_ENABLED" '"t
 assert_deployment_strategy_absent_in_default() {
   local actual
   actual="$(manifest_block "$RENDERED" Deployment n8n-main | awk '
+    done { next }
     /^  strategy:/ { in_strategy = 1; next }
-    in_strategy && /^    type:/ { print $2; exit }
-    /^  selector:/ { exit }
+    in_strategy && /^    type:/ { print $2; done = 1 }
+    /^  selector:/ { done = 1 }
   ')"
   if [ -z "$actual" ]; then
     pass "default (multi-main) Deployment/n8n-main has no strategy override (chart default applies)"
@@ -756,7 +765,7 @@ assert_pdb_min_available() {
     fail "PodDisruptionBudget: expected exactly 1 rendered, found ${count}"
     return
   fi
-  actual="$(manifest_block "$file" PodDisruptionBudget "$name" | sed -nE 's/^  minAvailable: (.*)$/\1/p' | head -1)"
+  actual="$(manifest_block "$file" PodDisruptionBudget "$name" | sed -nE 's/^  minAvailable: (.*)$/\1/p' | sed -n 1p)"
   if [ "$actual" = "$expected" ]; then
     pass "PodDisruptionBudget/${name} minAvailable == ${expected}"
   else
@@ -1073,7 +1082,8 @@ if [ "$PG_RENDER_OK" = "1" ]; then
     local file="$1" cmname="$2" body="$3" expected actual
     expected="$(printf '  DB_POSTGRESDB_SSL_CA: |-\n    -----BEGIN CERTIFICATE-----\n    %s\n    -----END CERTIFICATE-----' "$body")"
     actual="$(manifest_block "$file" ConfigMap "$cmname" | awk '
-      /^  DB_POSTGRESDB_SSL_CA: \|-$/ { print; getline; print; getline; print; getline; print; exit }
+      done { next }
+      /^  DB_POSTGRESDB_SSL_CA: \|-$/ { print; getline; print; getline; print; getline; print; done = 1 }
     ')"
     if [ "$actual" = "$expected" ]; then
       pass "ConfigMap/${cmname} renders DB_POSTGRESDB_SSL_CA with the supplied PEM"
@@ -1094,8 +1104,8 @@ if [ "$PG_RENDER_OK" = "1" ]; then
     # because the shared ConfigMap it reads from is part of every role's
     # checksum (templates/_env.tpl's envChecksum).
     pg_block="$(manifest_block "$WORKDIR/rendered-postgres-ca-a.yaml" Deployment "$pg_role")"
-    pg_sum_a="$(printf '%s\n' "$pg_block" | sed -nE 's/^[[:space:]]+checksum\/config: ([0-9a-f]+)$/\1/p' | head -1)"
-    pg_sum_b="$(manifest_block "$WORKDIR/rendered-postgres-ca-b.yaml" Deployment "$pg_role" | sed -nE 's/^[[:space:]]+checksum\/config: ([0-9a-f]+)$/\1/p' | head -1)"
+    pg_sum_a="$(printf '%s\n' "$pg_block" | sed -nE 's/^[[:space:]]+checksum\/config: ([0-9a-f]+)$/\1/p' | sed -n 1p)"
+    pg_sum_b="$(manifest_block "$WORKDIR/rendered-postgres-ca-b.yaml" Deployment "$pg_role" | sed -nE 's/^[[:space:]]+checksum\/config: ([0-9a-f]+)$/\1/p' | sed -n 1p)"
     if [ -n "$pg_sum_a" ] && [ -n "$pg_sum_b" ] && [ "$pg_sum_a" != "$pg_sum_b" ]; then
       pass "postgres-ca: Deployment/${pg_role} checksum/config changes with the CA"
     else
@@ -1203,19 +1213,19 @@ else
 
     local entry
     entry="$(echo "$block" | grep -A4 -- '- name: N8N_LICENSE_CERT$')"
-    if echo "$entry" | grep -q 'secretKeyRef:' \
-      && echo "$entry" | grep -q 'name: test-license-cert' \
-      && echo "$entry" | grep -q 'key: cert'; then
+    if grep -q 'secretKeyRef:' <<<"$entry" \
+      && grep -q 'name: test-license-cert' <<<"$entry" \
+      && grep -q 'key: cert' <<<"$entry"; then
       pass "Deployment/${name} renders N8N_LICENSE_CERT via secretKeyRef (test-license-cert/cert)"
     else
       fail "Deployment/${name}: N8N_LICENSE_CERT entry is missing the expected secretKeyRef shape: ${entry}"
     fi
 
-    if echo "$entry" | grep -q '^[[:space:]]*value:'; then
+    if grep -q '^[[:space:]]*value:' <<<"$entry"; then
       fail "Deployment/${name}: N8N_LICENSE_CERT must not carry a literal value"
     fi
 
-    if echo "$block" | grep -q -- '- name: N8N_LICENSE_ACTIVATION_KEY$'; then
+    if grep -q -- '- name: N8N_LICENSE_ACTIVATION_KEY$' <<<"$block"; then
       fail "Deployment/${name}: must not render N8N_LICENSE_ACTIVATION_KEY on the offline-certificate path"
     else
       pass "Deployment/${name} renders no N8N_LICENSE_ACTIVATION_KEY on the offline-certificate path"
@@ -1258,7 +1268,7 @@ echo "==> helm template (keda-on fixture) ${CHART_DISPLAY}"
 if ! render_chart "$WORKDIR/rendered-keda-on.yaml" "$WORKDIR/helm-stderr-keda-on.log" n8n-chart-check -f "$WORKDIR/fixture-values.yaml" -f "$WORKDIR/fixture-keda-on.yaml"; then
   fail "helm template (keda-on fixture) failed: $(cat "$WORKDIR/helm-stderr-keda-on.log")"
 else
-  KEDA_WORKER_REPLICAS="$(manifest_block "$WORKDIR/rendered-keda-on.yaml" Deployment n8n-worker | sed -nE 's/^  replicas: (.*)$/\1/p' | head -1)"
+  KEDA_WORKER_REPLICAS="$(manifest_block "$WORKDIR/rendered-keda-on.yaml" Deployment n8n-worker | sed -nE 's/^  replicas: (.*)$/\1/p' | sed -n 1p)"
   if [ -z "$KEDA_WORKER_REPLICAS" ]; then
     pass "keda-on: Deployment/n8n-worker renders no replicas field (KEDA owns the count)"
   else
@@ -1372,7 +1382,7 @@ fi
 deployment_has_container() {
   # deployment_has_container <rendered-file> <deployment-name> <container-name>
   manifest_block "$1" Deployment "$2" | awk -v ctr="$3" '
-    $0 == "        - name: " ctr { print "yes"; exit }
+    !done && $0 == "        - name: " ctr { print "yes"; done = 1 }
   '
 }
 cat >"$WORKDIR/fixture-task-runners.yaml" <<'EOF'
@@ -1394,10 +1404,11 @@ else
   # taskRunners.probes nor N8N_RUNNERS_LAUNCHER_HEALTH_CHECK_PORT, so the
   # chart's default (enabled, port 5680) must apply unmodified.
   TR_PROBE_PORT="$(manifest_block "$WORKDIR/rendered-task-runners.yaml" Deployment "n8n-worker" | awk '
+    done { next }
     $0 == "        - name: task-runner" { in_ctr = 1; next }
     in_ctr && /^        - name: / { in_ctr = 0 }
     in_ctr && /^          livenessProbe:/ { in_probe = 1; next }
-    in_probe && /^              port:/ { print $2; exit }
+    in_probe && /^              port:/ { print $2; done = 1 }
   ')"
   if [ "$TR_PROBE_PORT" = "5680" ]; then
     pass "task runners: Deployment/n8n-worker's task-runner sidecar carries a livenessProbe on port 5680 (n8n-hosting#223)"
@@ -1438,13 +1449,13 @@ if ! render_chart "$WORKDIR/rendered-image-pull-secrets.yaml" "$WORKDIR/helm-std
   fail "helm template (image-pull-secrets fixture) failed: $(cat "$WORKDIR/helm-stderr-image-pull-secrets.log")"
 else
   for role in n8n-main n8n-worker n8n-webhook-processor; do
-    if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" Deployment "$role" | grep -qF -- "- name: ar-pull-creds"; then
+    if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" Deployment "$role" | grep -F -- "- name: ar-pull-creds" >/dev/null; then
       pass "image pull secrets: Deployment/${role} carries imagePullSecrets"
     else
       fail "image pull secrets: Deployment/${role} has no imagePullSecrets entry with n8n_image_pull_secrets set"
     fi
   done
-  if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" ServiceAccount "n8n" | grep -qF "iam.gke.io/gcp-service-account: n8n-wi@test-project.iam.gserviceaccount.com"; then
+  if manifest_block "$WORKDIR/rendered-image-pull-secrets.yaml" ServiceAccount "n8n" | grep -F "iam.gke.io/gcp-service-account: n8n-wi@test-project.iam.gserviceaccount.com" >/dev/null; then
     pass "image pull secrets: the chart's own ServiceAccount/n8n keeps its Workload Identity annotation"
   else
     fail "image pull secrets: ServiceAccount/n8n is missing its Workload Identity annotation; the module must not take over ServiceAccount ownership (chart 2.0 owns it via serviceAccount.create=true)"
@@ -1499,7 +1510,8 @@ else
   for dep in n8n-main n8n-worker n8n-webhook-processor; do
     actual="$(manifest_block "$WORKDIR/rendered-extra-ca.yaml" Deployment "$dep" | awk '
       $0 == "      annotations:" { in_ann = 1; next }
-      in_ann && /^        [^ ]/ { if ($1 == "checksum/extra-ca:") { print $2; exit }; next }
+      done { next }
+      in_ann && /^        [^ ]/ { if ($1 == "checksum/extra-ca:") { print $2; done = 1 }; next }
       in_ann && /^      [^ ]/ { in_ann = 0 }
     ')"
     if [ "$actual" = "synthetic-extra-ca-hash" ]; then
@@ -1537,7 +1549,7 @@ SELFTEST_OUTPUT="$(
   }
   assert_deployment_replicas() {
     local file="$1" name="$2" expected="$3" actual
-    actual="$(manifest_block "$file" Deployment "$name" | sed -nE 's/^  replicas: (.*)$/\1/p' | head -1)"
+    actual="$(manifest_block "$file" Deployment "$name" | sed -nE 's/^  replicas: (.*)$/\1/p' | sed -n 1p)"
     if [ "$actual" = "$expected" ]; then
       pass "Deployment/${name} replicas == ${expected}"
     else
@@ -1548,7 +1560,7 @@ SELFTEST_OUTPUT="$(
   echo "FAILURES=$FAILURES"
 )"
 
-if echo "$SELFTEST_OUTPUT" | grep -q "^FAILURES=1$"; then
+if grep -q "^FAILURES=1$" <<<"$SELFTEST_OUTPUT"; then
   pass "self-check: an intentionally wrong expected value is caught as a failure"
 else
   fail "self-check: assert_deployment_replicas did not catch a deliberately wrong expected value (dump: $SELFTEST_OUTPUT)"
