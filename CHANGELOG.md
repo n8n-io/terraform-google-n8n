@@ -256,7 +256,9 @@ this project adheres to the stability contract in
   check now reads n8n's leader key (`<prefix>:main_instance_leader`) from
   Redis, inside a main pod with `kubectl exec`, using the pod's own Redis
   settings so the password never reaches your machine or the output. It
-  warns when no leader key is observed after about 10 seconds. Ported from
+  warns when no leader key is observed after about 10 seconds, and warns
+  as unverified when it cannot read the key (for example a TLS, AUTH, or
+  `kubectl exec` failure). Ported from
   `terraform-aws-n8n` #221. No Terraform input, output, or resource
   changes. `tests/scripts/test-leader-probe.sh` adds offline regression
   coverage for the probe's Redis response and configuration handling

@@ -478,6 +478,11 @@ function finish(line) {
   process.stdout.write(line + "\n", () => process.exit(0));
 }
 setTimeout(() => finish("unverified timeout"), 5000);
+// n8n's own parsing (packages/@n8n/config/src/decorators.ts, normalizeEnvValue):
+// strings, including the password, are trimmed and lose one pair of
+// surrounding quotes; a blank or non-numeric number keeps the default; a
+// boolean is true only for "true" or "1". Matching it sends Redis the same
+// password n8n sends.
 const str = (name, def) => (name in env ? String(env[name]).trim().replace(/^(['"])(.*)\1$/, "$2") : def);
 const num = (name, def) => {
   if (!(name in env) || str(name, "").trim() === "") return def;
@@ -581,10 +586,16 @@ check_leader_key() {
   local hint="Past role changes per main pod: kubectl logs -n $NAMESPACE -l app.kubernetes.io/component=main -c n8n-main --tail=-1 --prefix | grep -E 'Leader is now this instance|This is now a follower instance'"
   local safe_value='^ok [A-Za-z0-9._-]{1,253}$'
   if [[ "$result" =~ $safe_value ]]; then
-    local value="${result#ok }" mp matched=""
+    local value="${result#ok }" main_pods mp matched=""
     pass "Leader key present in Redis (<prefix>:main_instance_leader)"
-    for mp in $(kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/component=main" \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true); do
+    # n8n's host ID is "main-<hostname>", and the hostname is the pod name.
+    # A failed pod listing must not read as "no current main pod matches".
+    if ! main_pods=$(kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/component=main" \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null); then
+      info "Leader host ID '$value' (could not list main pods to map it to a pod)"
+      return
+    fi
+    for mp in $main_pods; do
       [[ "$value" == "main-$mp" ]] && matched="$mp"
     done
     if [[ -n "$matched" ]]; then
@@ -602,7 +613,7 @@ check_leader_key() {
     warn "Leader unverified ($category): could not read the leader key from $pod"
     case "$category" in
       cluster-mode) info "QUEUE_BULL_REDIS_CLUSTER_NODES is set; this check reads a single Redis node only" ;;
-      file-config)  info "A QUEUE_BULL_REDIS_*_FILE setting is in use; this check reads plain env values only" ;;
+      file-config)  info "A QUEUE_BULL_REDIS_*_FILE or N8N_REDIS_KEY_PREFIX_FILE setting is in use; this check reads plain env values only" ;;
       exec-failed)  info "kubectl exec into $pod failed (RBAC, or node not runnable in the n8n-main container)" ;;
     esac
     info "$hint"
