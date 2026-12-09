@@ -39,14 +39,17 @@ this project adheres to the stability contract in
   and `Optional`/`Computed` mechanics this relies on, and
   `docs/upgrading-n8n.md` for the full note. Switching `gke_release_channel`/
   `gke_min_master_version` so an existing cluster moves between the two
-  branches is not covered and can plan a replacement; see
-  `docs/build-time-decisions.md`. **Verified live on 2026-12-08** against a
-  cluster created by the previous module code (`1.36.4-gke.2377003`,
-  `REGULAR`, google provider 8.11.0): the upgrade plan was `0 to add, 1 to
-  change, 0 to destroy`, the one in-place change being
-  `remove_default_node_pool = true -> null`, and the plan after applying it
-  showed no changes. A cluster created on `6.x`/`8.7.0` state specifically
-  was not tested. **Checkov:** `CKV_GCP_69` ("Ensure the GKE Metadata Server
+  branches plans no replacement, because `initial_node_count` (ForceNew, only
+  meaningful at creation) is in `lifecycle.ignore_changes`; verified live on
+  a cluster created in the no-default-pool shape. **Verified live on
+  2026-12-08**: (1) a cluster created by the previous module code on
+  google provider 8.7.0 (`1.36.4-gke.2377003`, `REGULAR`) upgraded with a
+  plan of `0 to add, 1 to change, 0 to destroy`, the one in-place change
+  being `remove_default_node_pool = true -> null`, and a clean plan after;
+  (2) a fresh cluster created by this code in the no-default-pool shape
+  applied cleanly with `initial_node_count = 0` and a clean second plan.
+  Not tested: a cluster created on provider 6.x.
+  **Checkov:** `CKV_GCP_69` ("Ensure the GKE Metadata Server
   is Enabled") fails on `google_container_cluster.n8n` in the `true` branch,
   because it has no `node_config` to inspect (its sibling checks
   `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not `FAILED`, for the same

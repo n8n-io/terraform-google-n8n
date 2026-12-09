@@ -245,8 +245,15 @@ resource "google_container_cluster" "n8n" {
   # because the provider sends cluster node_config changes to the deleted
   # default pool. The node pool owns these labels, so the cluster template
   # ignores them.
+  #
+  # initial_node_count only matters when the cluster is
+  # created, but it is ForceNew: without ignoring it, a cluster created in
+  # the no-default-pool shape (stored as 0) would plan a replacement the
+  # moment gke_release_channel moved to STABLE with gke_min_master_version
+  # empty (the legacy branch sends 1). Verified live: that flip plans an
+  # in-place channel change only.
   lifecycle {
-    ignore_changes = [node_config[0].resource_labels]
+    ignore_changes = [initial_node_count, node_config[0].resource_labels]
   }
 
   # PSA peering must exist before the cluster if Cloud SQL/Memorystore are
