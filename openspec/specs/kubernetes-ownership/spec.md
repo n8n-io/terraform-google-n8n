@@ -51,7 +51,9 @@ outputs.
 - **THEN** outputs SHALL identify the host, service names, service port, and
   required main and webhook route prefixes
 - **AND** the webhook routes SHALL include `/webhook`, `/webhook-waiting`,
-  `/form`, `/form-waiting`, and `/mcp`
+  `/form`, `/form-waiting`, `/mcp`, and the Slack and Telegram
+  human-in-the-loop callback paths `/webhook-waiting-slack` and
+  `/webhook-waiting-telegram`
 
 ### Requirement: Managed ingress security controls
 The managed ingress SHALL support an explicit Google Cloud SSL policy and

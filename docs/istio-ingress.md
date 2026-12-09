@@ -35,22 +35,34 @@ CRD kind differs.
 
 ## Route ordering: the same rule as `examples/split-ingress`
 
-A `VirtualService`'s `http.match` list is evaluated in order, first match
-wins. Whether you expose one host or split public/private the way
-`examples/split-ingress` does, **list every webhook-family prefix before any
-catch-all route**. The Slack and Telegram human-in-the-loop callbacks
-(`/webhook-waiting-slack`, `/webhook-waiting-telegram`) are separate paths,
-not sub-paths of `/webhook-waiting`, so n8n serves each on that one path
-only and the examples match them with `exact`, not `prefix`:
+A `VirtualService`'s `http` routes are evaluated in order, and the first
+route with a matching entry wins; the entries inside one route's `match`
+list are alternatives. Whether you expose one host or split public/private
+the way `examples/split-ingress` does, **put the webhook-family route before
+any catch-all route**.
+
+An Istio `prefix` match is a plain string prefix, not a path-element match
+like a Kubernetes Ingress `Prefix`. A bare `prefix: /webhook` therefore also
+matches `/webhook-test`, `/webhook-waiting-slack`, and any other path that
+starts with those characters. Test webhooks (`/webhook-test`, `/form-test`,
+`/mcp-test`) must reach the main pods, so match each prefix family as `exact`
+plus a `prefix` that ends in `/`. The Slack and Telegram human-in-the-loop
+callbacks (`/webhook-waiting-slack`, `/webhook-waiting-telegram`) are fixed
+paths, so match them with `exact` only:
 
 ```yaml
 http:
   - match:
-      - uri: { prefix: /webhook }
-      - uri: { prefix: /webhook-waiting }
-      - uri: { prefix: /form }
-      - uri: { prefix: /form-waiting }
-      - uri: { prefix: /mcp }
+      - uri: { exact: /webhook }
+      - uri: { prefix: /webhook/ }
+      - uri: { exact: /webhook-waiting }
+      - uri: { prefix: /webhook-waiting/ }
+      - uri: { exact: /form }
+      - uri: { prefix: /form/ }
+      - uri: { exact: /form-waiting }
+      - uri: { prefix: /form-waiting/ }
+      - uri: { exact: /mcp }
+      - uri: { prefix: /mcp/ }
       - uri: { exact: /webhook-waiting-slack }
       - uri: { exact: /webhook-waiting-telegram }
     route:
@@ -74,11 +86,12 @@ a public host.**
 
 If a webhook route accidentally falls through to the main-service catch-all
 (wrong match order, a typo'd prefix, or a rule matching on the wrong
-`Gateway`), the request does not fail loudly. n8n's main process answers
-with an HTTP 200 and an HTML body (the editor SPA shell), not a 404 or a
-webhook error. A caller integration polling for a 200 status code sees
-success and never notices the payload never reached a workflow. Verify a
-misrouted webhook path with a body/content-type check, not a status-code
+`Gateway`), the request never reaches a workflow, and the response does not
+always look like an error. A `POST`, such as a Slack or Telegram callback,
+can return a 404. A `GET` that accepts HTML can return an HTTP 200 with the
+editor page (the SPA shell). A caller integration polling for a 200 status
+code sees success and never notices the payload never reached a workflow.
+Verify a misrouted webhook path with a body/content-type check, not a status-code
 check alone, exactly as `examples/split-ingress`'s own verification guidance
 does for the GKE-Ingress case.
 

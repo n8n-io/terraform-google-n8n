@@ -170,15 +170,17 @@ run "customer_managed_ingress_with_self_signed_tls_creates_no_cert_material" {
 
 # ── Complete route contract ───────────────────────────────────────────────────
 
+# The output is compared in order, not as a set: new entries are appended so a
+# caller that reads the list by position keeps the same first five entries.
 run "route_prefixes_cover_every_webhook_family_path" {
   command = plan
 
   assert {
-    condition = toset(output.n8n_webhook_route_prefixes) == toset([
+    condition = tolist(output.n8n_webhook_route_prefixes) == tolist([
       "/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp",
       "/webhook-waiting-slack", "/webhook-waiting-telegram",
     ])
-    error_message = "n8n_webhook_route_prefixes must include every documented webhook-family route, the Slack and Telegram human-in-the-loop callbacks included."
+    error_message = "n8n_webhook_route_prefixes must list, in this order, every documented webhook-family route, the Slack and Telegram human-in-the-loop callbacks included. Append new entries; do not reorder."
   }
 
   assert {
@@ -511,6 +513,16 @@ run "aliases_get_a_full_ingress_rule_each_alongside_the_canonical_host" {
       toset([for p in r.http[0].path : p.path]) == toset(["/webhook", "/webhook-waiting", "/form", "/form-waiting", "/mcp", "/webhook-waiting-slack", "/webhook-waiting-telegram", "/"])
     ])
     error_message = "Every ingress rule (canonical and alias) must carry the identical webhook/main route set."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for r in kubernetes_ingress_v1.n8n[0].spec[0].rule : [
+        for p in r.http[0].path :
+        p.backend[0].service[0].name == (p.path == "/" ? "n8n-main" : "n8n-webhook-processor")
+      ]
+    ]))
+    error_message = "On every ingress rule (canonical and alias), each webhook-family path must route to n8n-webhook-processor and only the / catch-all to n8n-main."
   }
 }
 

@@ -569,6 +569,14 @@ locals {
   # derives from.
   effective_gcs_bucket_name = var.create_gcs_bucket ? google_storage_bucket.n8n[0].name : var.existing_gcs_bucket_name
 
+  # Stable service and route contract exposed for customer-managed ingress.
+  # These are the n8n Helm chart's fixed service names/port for the release
+  # name "n8n" (see helm_release.n8n in n8n.tf).
+  effective_main_service_name    = "n8n-main"
+  effective_webhook_service_name = "n8n-webhook-processor"
+  effective_service_port         = 5678
+  effective_main_route_prefixes  = ["/"]
+
   # Paths that must reach the webhook processors rather than the mains: the
   # five endpoint families n8n disables on the main pods when production
   # webhooks are off (packages/cli/src/abstract-server.ts, the
@@ -593,10 +601,6 @@ locals {
   # caller may read by position. Order does not affect routing: no entry
   # matches a path another entry matches, and the "/" catch-all is declared
   # after this list in n8n.tf.
-  effective_main_service_name    = "n8n-main"
-  effective_webhook_service_name = "n8n-webhook-processor"
-  effective_service_port         = 5678
-  effective_main_route_prefixes  = ["/"]
   effective_webhook_route_prefixes = [
     "/webhook",
     "/webhook-waiting",

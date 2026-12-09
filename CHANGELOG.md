@@ -219,23 +219,34 @@ this project adheres to the stability contract in
   genuine multi-main deployment failed the HPA/strategy/PDB assertions.
   Live testing of this PR against a real GKE cluster exposed the issue.
 - **Slack and Telegram human-in-the-loop callbacks returned 404.** n8n
-  serves them at `/webhook-waiting-slack` and `/webhook-waiting-telegram`.
-  These are separate paths, which the `/webhook-waiting` prefix does not
-  match, so the module-managed Ingress sent them to the main pods, where
-  production webhooks are disabled. Approval buttons from a Slack or
+  2.32.0 and later serves them at `/webhook-waiting-slack` and
+  `/webhook-waiting-telegram`. These are separate paths, which the
+  `/webhook-waiting` prefix does not match, so the module-managed Ingress
+  sent them to the main pods, where production webhooks are disabled. Approval buttons from a Slack or
   Telegram "Send and wait for response" node with a captured responder never
   resumed the execution. Both paths are now in `n8n_webhook_route_prefixes`
   and routed to the webhook processors. Ports terraform-aws-n8n#211/#212.
 
-  The next apply updates the Ingress in place and adds two path rules per
-  host (`n8n_fqdn` and every `n8n_additional_domains` entry). Routing does
-  not change for any existing path. Nothing is replaced. The two entries are
-  appended to the list, so existing positions do not change. The list grows
-  from five entries to seven, so a caller that asserts its exact length
-  needs that assertion updated. With `create_ingress = false`, a
+  The next apply updates the module-managed Ingress in place and adds two
+  path rules per host (`n8n_fqdn` and every `n8n_additional_domains`
+  entry). The five existing prefixes keep their backend, and the module
+  replaces no resource. The two entries are appended to the list, so
+  existing positions do not change. The list grows from five entries to
+  seven, so a caller that asserts its exact length, or converts it to a
+  fixed five-element type, needs updating. With `create_ingress = false`, a
   customer-managed ingress that iterates `n8n_webhook_route_prefixes` picks
   up both paths on the next apply; one that hardcodes the prefixes needs
-  both paths added by hand.
+  both paths added by hand. The paths assume n8n's default endpoint names;
+  a caller that overrides `N8N_ENDPOINT_WEBHOOK_WAIT` must route the
+  matching paths itself.
+
+  Also corrected: `docs/customer-managed-infrastructure.md` and
+  `docs/troubleshooting.md` said a webhook path routed to the main pods
+  still served traffic; it never runs a workflow. The Istio example in
+  `docs/istio-ingress.md` now matches each prefix family as `exact` plus a
+  `prefix` ending in `/`, because a bare Istio string prefix such as
+  `/webhook` also sent test webhooks (`/webhook-test`) to the webhook
+  processors.
 
 ## [0.2.0] - 2026-10-31
 
