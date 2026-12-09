@@ -857,9 +857,24 @@ variable "gcs_hmac_secret_name" {
 # ── Workload Identity ─────────────────────────────────────────────────────────
 
 variable "n8n_kube_svc_account" {
-  description = "Kubernetes ServiceAccount the n8n pods run as (annotated for Workload Identity). Matches the n8n Helm chart's serviceAccount name."
+  description = "Kubernetes ServiceAccount the n8n pods run as (annotated for Workload Identity). Matches the n8n Helm chart's serviceAccount name. With n8n_image_pull_secrets set, the pods instead run as a module-managed account named <n8n_kube_svc_account>-pull, so this name must then be 248 characters or fewer."
   type        = string
   default     = "n8n"
+
+  validation {
+    condition = (
+      can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$", var.n8n_kube_svc_account)) &&
+      length(var.n8n_kube_svc_account) <= 253
+    )
+    error_message = "n8n_kube_svc_account must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase alphanumerics, hyphens and dots, 253 characters or fewer, where each dot-separated part starts and ends with an alphanumeric (e.g. \"n8n\")."
+  }
+
+  # The cross-variable rule lives on this variable only (AGENTS.md: two
+  # variables cannot each reference the other in their validations).
+  validation {
+    condition     = length(var.n8n_image_pull_secrets) == 0 ? true : length(var.n8n_kube_svc_account) <= 248
+    error_message = "n8n_kube_svc_account must be 248 characters or fewer while n8n_image_pull_secrets is set: the module then creates a ServiceAccount named <n8n_kube_svc_account>-pull, and Kubernetes limits ServiceAccount names to 253 characters."
+  }
 }
 
 # ── TLS ───────────────────────────────────────────────────────────────────────

@@ -65,6 +65,11 @@ this project adheres to the stability contract in
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
   enterprise support. Bug triage stays best-effort with no SLA.
+- `n8n_kube_svc_account` is now validated at plan time: it must be a valid
+  Kubernetes ServiceAccount name (a DNS-1123 subdomain of 253 characters or
+  fewer), and 248 characters or fewer while `n8n_image_pull_secrets` is
+  set, because the module then creates `<n8n_kube_svc_account>-pull`. A
+  name that fails either rule already failed at apply time.
 - **Breaking:** `n8n_task_runner_timeout` now defaults to `null` (was
   `300`). The module then sends no `N8N_RUNNERS_TASK_TIMEOUT`, and n8n's
   own default applies: 60 seconds on n8n 3.x, down from n8n 2.x's 300.

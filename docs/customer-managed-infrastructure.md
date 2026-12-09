@@ -297,9 +297,9 @@ a substitute for the add-on's grant.
 private mirror or a custom image (for example one with community packages
 baked in via `n8n_custom_extensions_path`). `n8n_image_pull_secrets` moves
 ownership of the n8n Kubernetes ServiceAccount from the Helm chart to the
-module, under a different name than the chart's own default
-(`<n8n_kube_svc_account>-pull`); the module carries over the Workload
-Identity annotation onto the account it now owns. Chart 2.0 could render
+module. The module creates `<n8n_kube_svc_account>-pull`, a different name
+than the chart's own default account, `<n8n_kube_svc_account>`, and carries
+over the Workload Identity annotation onto the account it now owns. Chart 2.0 could render
 `imagePullSecrets` itself, but the module keeps this takeover so an upgrade
 does not change the pods' ServiceAccount or Workload Identity principal.
 

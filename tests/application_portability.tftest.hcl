@@ -250,6 +250,59 @@ run "image_pull_secrets_accepts_max_length_label" {
   }
 }
 
+# The takeover account is <n8n_kube_svc_account>-pull, so with pull secrets
+# set the base name must leave room for the 5-character suffix within
+# Kubernetes' 253-character ServiceAccount name limit.
+run "kube_svc_account_rejects_invalid_name" {
+  command = plan
+
+  variables {
+    n8n_kube_svc_account = "N8N_SA"
+  }
+
+  expect_failures = [var.n8n_kube_svc_account]
+}
+
+run "kube_svc_account_rejects_249_chars_with_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_image_repository   = "us-docker.pkg.dev/test-project/n8n/n8n"
+    n8n_image_pull_secrets = ["ar-pull-creds"]
+    n8n_kube_svc_account   = join("", [for i in range(249) : "a"])
+  }
+
+  expect_failures = [var.n8n_kube_svc_account]
+}
+
+run "kube_svc_account_accepts_248_chars_with_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_image_repository   = "us-docker.pkg.dev/test-project/n8n/n8n"
+    n8n_image_pull_secrets = ["ar-pull-creds"]
+    n8n_kube_svc_account   = join("", [for i in range(248) : "a"])
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n[0].metadata[0].name) == 253
+    error_message = "A 248-character base name plus the -pull suffix is exactly 253 characters and must be accepted."
+  }
+}
+
+run "kube_svc_account_accepts_249_chars_without_pull_secrets" {
+  command = plan
+
+  variables {
+    n8n_kube_svc_account = join("", [for i in range(249) : "a"])
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n) == 0
+    error_message = "Without pull secrets no -pull suffix is added, so a 249-character name must be accepted."
+  }
+}
+
 run "image_pull_secrets_without_image_repository_triggers_check_warning" {
   command = plan
 

@@ -135,9 +135,8 @@ with the data from the backup.
 
 1. **Stop all n8n pods.** Executions in flight are interrupted, and webhooks
    fail until the rollback finishes, so plan a maintenance window. Pause the
-   worker autoscaler first, otherwise KEDA scales the workers back up. Do the
-   same for each worker pool's ScaledObject if you use `n8n_worker_pools`.
-   The main and webhook-processor HorizontalPodAutoscalers do not scale a
+   worker autoscaler first, otherwise KEDA scales the workers back up. The
+   main and webhook-processor HorizontalPodAutoscalers do not scale a
    Deployment up from 0.
 
    ```bash
@@ -148,6 +147,17 @@ with the data from the backup.
      deployment/n8n-worker --replicas=0
    kubectl -n "$NS" wait --for=delete pod \
      -l app.kubernetes.io/name=n8n,app.kubernetes.io/instance=n8n --timeout=10m
+   ```
+
+   If you use `n8n_worker_pools`, pause and stop each pool the same way
+   before the `wait` command. Each pool has its own ScaledObject and
+   Deployment, both named `n8n-worker-<pool name>`, and resumes in step 4.
+   Pools were not part of the tested run.
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker-<pool name> \
+     autoscaling.keda.sh/paused-replicas=0 --overwrite
+   kubectl -n "$NS" scale deployment/n8n-worker-<pool name> --replicas=0
    ```
 
    The `annotate` command can print two KEDA warnings, that
@@ -195,6 +205,13 @@ with the data from the backup.
 
    ```bash
    kubectl -n "$NS" annotate scaledobject n8n-worker autoscaling.keda.sh/paused-replicas-
+   ```
+
+   Remove the annotation from each worker pool's ScaledObject too, or that
+   pool stays at 0 workers:
+
+   ```bash
+   kubectl -n "$NS" annotate scaledobject n8n-worker-<pool name> autoscaling.keda.sh/paused-replicas-
    ```
 
 5. **Check the result.** The pods report the previous n8n version, and
