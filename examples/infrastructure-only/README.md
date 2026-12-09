@@ -208,8 +208,12 @@ kubectl -n "$NS" delete ingress n8n-ingress
 # Wait until the load balancer is released (forwarding rules and backend
 # services for this Ingress no longer exist), typically a minute or two.
 helm -n "$NS" uninstall n8n
+# Delete the n8n namespace while KEDA still runs: the TriggerAuthentication
+# carries a KEDA finalizer, and without the operator the namespace sticks in
+# Terminating.
+kubectl delete namespace "$NS"
 helm -n keda uninstall keda
-kubectl delete namespace "$NS" keda
+kubectl delete namespace keda
 terraform apply -var gke_deletion_protection=false \
   -var postgres_deletion_protection=false -var gcs_force_destroy=true
 terraform destroy

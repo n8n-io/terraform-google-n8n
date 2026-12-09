@@ -211,8 +211,10 @@ Delete the Ingress you installed and wait for the Google Cloud load balancer to
 be released **before** `terraform destroy`. In the default mode the module
 deletes the Ingress and pauses 60 seconds for the load balancer to release; with
 an operator-owned Ingress it cannot, and the static IP, Cloud Armor policy and
-VPC fail to delete while the load balancer still uses them. Then uninstall n8n
-and KEDA, delete the namespace, and follow [`destroy-cleanup.md`](./destroy-cleanup.md).
+VPC fail to delete while the load balancer still uses them. Then uninstall n8n,
+delete the n8n namespace **while KEDA still runs** (the TriggerAuthentication
+carries a KEDA finalizer, so the namespace sticks in `Terminating` once KEDA is
+gone), uninstall KEDA, and follow [`destroy-cleanup.md`](./destroy-cleanup.md).
 
 ## What is and is not verified
 
@@ -233,7 +235,22 @@ Live, on a real Google Cloud project (`us-east4`, chart 2.0.0):
   became Ready, and HTTPS answered. Deleting the Ingress first let
   `terraform destroy` finish on its first run.
 
-Not exercised live: the TriggerAuthentication manifest and the Redis AUTH and
-CA Secrets (Redis authentication and in-transit encryption were off),
-`n8n_extra_ca_pem`, `n8n_image_pull_secrets`, and an existing cluster
-(`create_gke = false`). Plan-time tests cover those paths.
+- **Redis AUTH, in-transit encryption, extra CA and pull secrets.** A second
+  infrastructure-only deployment with `redis_auth_enabled`,
+  `redis_transit_encryption_enabled`, `n8n_extra_ca_pem` and
+  `n8n_image_pull_secrets`: the TriggerAuthentication manifest applied, the
+  worker `ScaledObject` became Ready, the worker connected to Redis with AUTH
+  and TLS, `NODE_EXTRA_CA_CERTS` pointed at the mounted bundle, the pods ran
+  under the operator-created ServiceAccount, and `helm get values` matched
+  `n8n_helm_values`.
+- **Existing cluster (`create_gke = false`).** The plan and apply contained no
+  Kubernetes object and no cluster, the existing cluster and its release were
+  untouched, and the Workload Identity member named the operator's namespace.
+  With the default `create_network = true` the new Cloud SQL and Memorystore
+  landed in a separate VPC the pods could not reach; attach them to the
+  cluster's own network (`create_network = false` with the `existing_*`
+  network inputs, see
+  [`customer-managed-infrastructure.md`](./customer-managed-infrastructure.md)).
+
+The Terraform 1.13.0 floor passes the root suite and the example suites.
+Everything the operator installs is verified only against chart 2.0.0.
