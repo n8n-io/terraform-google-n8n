@@ -11,8 +11,8 @@ output "n8n_url" {
 }
 
 output "lb_ingress_ip" {
-  description = "IP the module-managed Ingress reports once the LB is provisioned (should match static_ip). Null when create_ingress = false; the caller's own ingress reports its own address."
-  value = var.create_ingress ? try(
+  description = "IP the module-managed Ingress reports once the LB is provisioned (should match static_ip). Null when create_ingress = false or create_kubernetes_resources = false; in either case the caller's own ingress reports its own address."
+  value = var.create_ingress && var.create_kubernetes_resources ? try(
     kubernetes_ingress_v1.n8n[0].status[0].load_balancer[0].ingress[0].ip,
     "LB not yet provisioned, run: kubectl get ingress n8n-ingress -n ${var.n8n_kube_namespace}"
   ) : null
@@ -21,7 +21,7 @@ output "lb_ingress_ip" {
 # ── Secrets (retrieve with terraform output -raw <name>) ──────────────────────
 
 output "n8n_encryption_key" {
-  description = "n8n encryption key: the direct n8n_encryption_key when supplied, else the generated key. Back this up; losing it makes all stored credentials unreadable. Null when existing_n8n_core_secret_name supplies an existing core Secret; the module generates and reads no encryption key on that path."
+  description = "n8n encryption key: the direct n8n_encryption_key when supplied, else the generated key. Back this up; losing it makes all stored credentials unreadable. Null when existing_n8n_core_secret_name supplies an existing core Secret, or when create_kubernetes_resources = false (the operator then owns the core Secret and the key in it); the module generates and reads no encryption key on those paths."
   value       = local.effective_encryption_key
   sensitive   = true
 }
@@ -95,8 +95,8 @@ output "redis_kms_key_id" {
 }
 
 output "redis_exporter_service_name" {
-  description = "Kubernetes Service name exposing the opt-in Redis exporter's metrics port (9121), for a caller-managed ServiceMonitor or scrape config. Null when redis_exporter_enabled = false."
-  value       = var.redis_exporter_enabled ? kubernetes_service_v1.redis_exporter[0].metadata[0].name : null
+  description = "Kubernetes Service name exposing the opt-in Redis exporter's metrics port (9121), for a caller-managed ServiceMonitor or scrape config. Null when redis_exporter_enabled = false or create_kubernetes_resources = false."
+  value       = var.redis_exporter_enabled && var.create_kubernetes_resources ? kubernetes_service_v1.redis_exporter[0].metadata[0].name : null
 }
 
 output "gcs_bucket_name" {
@@ -192,4 +192,100 @@ output "n8n_webhook_route_prefixes" {
 output "n8n_ingress_hosts" {
   description = "Effective hostnames n8n serves the full main/webhook route set on: n8n_fqdn followed by every configured n8n_additional_domains entry, normalized to lowercase. Populated the same way regardless of create_ingress, so a customer-managed ingress can route the same hostnames the module would."
   value       = local.n8n_effective_ingress_hosts
+}
+
+# ── Infrastructure-only mode (create_kubernetes_resources = false) ────────────
+# What an operator needs to install n8n themselves. All of these resolve in the
+# default mode too, so the same values can be read there.
+
+output "n8n_helm_values" {
+  description = "The exact Helm values the module passes to its own helm_release.n8n, as a YAML document: pipe it to `helm upgrade --install --values -`. Use it with create_kubernetes_resources = false, where the module installs nothing and the operator installs the chart from n8n_chart_repository at n8n_chart_version. Its content follows n8n_chart_version. Sensitive: it carries Redis and PostgreSQL endpoints and Secret names. The values reference Secrets the operator must create first; see docs/infrastructure-only.md."
+  value       = yamlencode(local.n8n_helm_values)
+  sensitive   = true
+
+  # Twins of the two preconditions on helm_release.n8n (n8n.tf), which has no
+  # instance with create_kubernetes_resources = false. Applied only then, so
+  # the default mode reports each failure once, on the release. Keep the pairs
+  # in step.
+  precondition {
+    condition     = var.create_kubernetes_resources || (length(var.n8n_worker_pools) > 0 ? local.n8n_chart_renders_worker_pools : true)
+    error_message = local.n8n_worker_pools_chart_error
+  }
+
+  precondition {
+    condition     = var.create_kubernetes_resources || local.n8n_image_ok_for_chart_2
+    error_message = local.n8n_image_needs_n8n_3_error
+  }
+}
+
+output "n8n_chart_repository" {
+  description = "Helm chart repository the n8n chart is installed from (n8n_chart_repository). Pair with n8n_chart_version when installing from n8n_helm_values."
+  value       = var.n8n_chart_repository
+}
+
+output "n8n_chart_version" {
+  description = "Helm chart version the n8n_helm_values output was rendered for (n8n_chart_version). Install exactly this version."
+  value       = var.n8n_chart_version
+}
+
+output "n8n_service_account_name" {
+  description = "Kubernetes ServiceAccount the n8n pods run as, and the one the Workload Identity binding is made for. With create_kubernetes_resources = false and n8n_image_pull_secrets set, the operator must create this account (annotated iam.gke.io/gcp-service-account: <workload_identity_service_account>) with the image pull secrets attached, since the chart then does not create it. Without pull secrets the chart creates it."
+  value       = local.n8n_service_account_name
+}
+
+output "n8n_secret_names" {
+  description = "Names of the Kubernetes Secrets the Helm values reference when the module owns them, and the names the operator must use with create_kubernetes_resources = false. Keys: core (key N8N_ENCRYPTION_KEY), license (license-key), db (password), redis (password), redis_auth (password; managed Memorystore AUTH), redis_username (username), redis_tls (ca.crt, tls), ca_bundle (ca.crt), s3 (accessSecret), task_runner_token (N8N_RUNNERS_AUTH_TOKEN). Only the ones the chosen inputs actually reference are read; a *_secret_ref input replaces the matching name. See docs/infrastructure-only.md."
+  value       = local.k8s_secret_names
+}
+
+output "static_ip_name" {
+  description = "Name of the reserved global static address (static_ip), for the kubernetes.io/ingress.global-static-ip-name annotation on an operator-owned Ingress. Null when create_ingress = false."
+  value       = var.create_ingress ? google_compute_global_address.lb[0].name : null
+}
+
+output "ssl_certificate_name" {
+  description = "Name of the module-managed pre-shared SSL certificate, for the ingress.gcp.kubernetes.io/pre-shared-cert annotation on an operator-owned Ingress. Null unless create_ingress = true and tls_mode is custom or self_signed."
+  value       = var.create_ingress && local.tls_preshared ? google_compute_ssl_certificate.n8n[0].name : null
+}
+
+output "cloud_armor_policy_name" {
+  description = "Effective Cloud Armor security policy name the module's BackendConfig attaches (the module-created policy, or existing_cloud_armor_policy_name). Null when create_ingress = false or no policy applies."
+  value       = local.effective_cloud_armor_policy_name
+}
+
+output "redis_auth_string" {
+  description = "Memorystore AUTH string, for the operator-created n8n-redis-auth-secret (key password) with create_kubernetes_resources = false. Null unless create_redis_instance = true and redis_auth_enabled = true."
+  value       = var.create_redis_instance && var.redis_auth_enabled ? google_redis_instance.n8n[0].auth_string : null
+  sensitive   = true
+}
+
+output "redis_server_ca_pem" {
+  description = "Memorystore server CA certificate, for the operator-created n8n-redis-tls-secret (key ca.crt) with create_kubernetes_resources = false. Null unless module-managed Memorystore has in-transit encryption enabled."
+  value       = local.manage_redis_tls_ca ? try(google_redis_instance.n8n[0].server_ca_certs[0].cert, null) : null
+}
+
+output "n8n_ca_bundle_pem" {
+  description = "Contents of the n8n-ca-bundle-secret Secret (key ca.crt): n8n_extra_ca_pem, preceded by the Memorystore CA when that is managed. Null when n8n_extra_ca_pem is null. With create_kubernetes_resources = false the operator creates that Secret from this value."
+  value       = local.n8n_extra_ca_enabled ? local.n8n_ca_bundle_pem : null
+}
+
+output "n8n_backendconfig_manifest" {
+  description = "The BackendConfig (cloud.google.com/v1, n8n-backendconfig) the module applies, as YAML: session affinity, health check and the Cloud Armor policy. The chart's Services reference it by name. Apply it with create_kubernetes_resources = false. Null when create_ingress = false."
+  value       = var.create_ingress ? local.n8n_backendconfig_yaml : null
+}
+
+output "n8n_frontendconfig_manifest" {
+  description = "The FrontendConfig (networking.gke.io/v1beta1, n8n-frontendconfig) the module applies, as YAML: HTTPS redirect and SSL policy. The Ingress references it by annotation. Apply it with create_kubernetes_resources = false. Null when create_ingress = false."
+  value       = var.create_ingress ? local.n8n_frontendconfig_yaml : null
+}
+
+output "n8n_managed_certificate_manifest" {
+  description = "The ManagedCertificate (networking.gke.io/v1, n8n-managed-cert) the module applies, as YAML, covering every ingress host. The Ingress references it by annotation. Apply it with create_kubernetes_resources = false. Null unless create_ingress = true and tls_mode = google_managed."
+  value       = var.create_ingress && var.tls_mode == "google_managed" ? local.n8n_managed_certificate_yaml : null
+}
+
+output "n8n_keda_trigger_authentication_manifest" {
+  description = "The KEDA TriggerAuthentication (keda.sh/v1alpha1, n8n-redis-auth) the module applies, as YAML. The chart's worker ScaledObject references it by name. Apply it (after installing KEDA and creating the Secrets it names) with create_kubernetes_resources = false. Null unless n8n_worker_keda_enabled = true and Redis needs authentication or a CA."
+  value       = var.n8n_worker_keda_enabled && local.manage_redis_trigger_auth ? local.keda_trigger_authentication_yaml : null
+  sensitive   = true
 }

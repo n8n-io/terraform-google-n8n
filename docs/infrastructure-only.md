@@ -1,0 +1,184 @@
+# Infrastructure-only mode
+
+`create_kubernetes_resources = false` makes Terraform provision Google Cloud
+resources only and **never call the Kubernetes API**. A cluster operator then
+installs the controllers and n8n with their own tooling (Helm, Argo CD, Flux)
+from the module's outputs. The default (`true`) is unchanged.
+
+Use it when the identity that runs Terraform has no (or should have no) access
+to the cluster, when a GitOps controller owns everything inside the cluster, or
+when the cluster endpoint is private and unreachable from the Terraform runner.
+The runnable walkthrough is [`examples/infrastructure-only`](../examples/infrastructure-only).
+
+> **New deployments only.** Setting `create_kubernetes_resources = false` on a
+> running deployment makes Terraform uninstall n8n, uninstall the module-managed
+> KEDA release, and delete the namespace and the Secrets it created. There is no
+> migration path. Flipping it back to `true` later is the same in reverse: the
+> module creates its own Secrets and release and will collide with objects you
+> installed under the same names.
+
+## What the module still manages
+
+Everything that does not depend on a Kubernetes object:
+
+- the VPC, GKE cluster and node pool (or your existing cluster), Cloud SQL,
+  Memorystore, GCS and its HMAC key, Cloud KMS keys, and the Google service
+  account with its `workloadIdentityUser` binding;
+- the global static IP, the Cloud DNS A-record(s) when `cloud_dns_zone_name` is
+  set, the pre-shared SSL certificate for `tls_mode = custom` / `self_signed`,
+  and the Cloud Armor policy for `ingress_source_cidrs`.
+
+These stay governed by `create_ingress` and the DNS and TLS inputs.
+`create_kubernetes_resources` does **not** override `create_ingress`: none of
+them reads Kubernetes state (the static IP and the A-record are Google
+resources; the BackendConfig only references the Cloud Armor policy by name).
+With `create_ingress = false` they are dropped, exactly as today.
+
+## What becomes yours
+
+| Object | Today (default) | Infrastructure-only |
+|---|---|---|
+| KEDA release, pd-balanced StorageClass | `modules/controllers` | you install KEDA; the StorageClass is optional |
+| Namespace | `create_namespace` | you create `n8n_kube_namespace` |
+| Secrets | module-created from inputs | you create them (table below) |
+| ServiceAccount | chart, or module with `n8n_image_pull_secrets` | chart, or you with `n8n_image_pull_secrets` |
+| n8n Helm release | `helm_release.n8n` | you install it from `n8n_helm_values` |
+| BackendConfig, FrontendConfig, ManagedCertificate | `kubectl_manifest` | you apply the `*_manifest` outputs |
+| KEDA TriggerAuthentication | `kubectl_manifest` | you apply `n8n_keda_trigger_authentication_manifest` |
+| Webhook HPA, PodDisruptionBudgets | module toggles | optional, [below](#optional-objects) |
+| Ingress | `kubernetes_ingress_v1.n8n` | you create it from the outputs |
+| Redis exporter | `redis_exporter_enabled` | not available; run your own |
+
+The switch silently overrides `install_keda`, `create_pd_balanced_storage_class`,
+`create_namespace`, `n8n_webhook_hpa_enabled`, `n8n_webhook_pdb_enabled`,
+`n8n_worker_pdb_enabled`, `redis_exporter_enabled` and every toggle that creates
+a Secret. Terraform cannot tell a default `true` from an explicit one, so there
+is no warning. `redis_exporter_service_name` is `null`.
+
+Inputs that configure n8n itself (`n8n_*`, `db_*`, `redis_*`, worker pools,
+resources, proxy and TLS settings) keep their meaning: they shape the Helm values
+you install. Inputs that configure Google Cloud resources keep following their
+own inputs. The module does not grant cluster access to an operator identity
+(`roles/container.developer`).
+
+## Outputs you install from
+
+| Output | Use |
+|---|---|
+| `n8n_helm_values` (sensitive) | the exact values the module passes to its own release; `helm upgrade --install --values` |
+| `n8n_chart_repository`, `n8n_chart_version` | install exactly this chart version; the values follow it |
+| `n8n_backendconfig_manifest`, `n8n_frontendconfig_manifest`, `n8n_managed_certificate_manifest`, `n8n_keda_trigger_authentication_manifest` | apply before the chart; `null` when the object would not exist |
+| `n8n_secret_names` | the Secret names the values reference |
+| `n8n_service_account_name`, `workload_identity_service_account` | the account to create when you use pull secrets |
+| `static_ip_name`, `ssl_certificate_name`, `cloud_armor_policy_name` | Ingress annotations and policy name |
+| `n8n_ingress_hosts`, `n8n_main_route_prefixes`, `n8n_webhook_route_prefixes`, `n8n_main_service_name`, `n8n_webhook_service_name`, `n8n_service_port` | build the Ingress |
+| `n8n_database_password`, `redis_auth_string`, `redis_server_ca_pem`, `n8n_ca_bundle_pem`, `gcs_hmac_secret` | contents of the Secrets you create |
+
+`n8n_helm_values` carries the same two plan-time checks as the release it
+replaces (a chart that renders `queueMode.workerGroups` for `n8n_worker_pools`;
+an n8n 3.x image for chart 2.x), so a bad combination still fails the plan.
+
+## Secrets you create
+
+The Helm values reference these names. A `*_secret_ref` input replaces the
+matching name with your own Secret, as it does in the default mode.
+
+| Secret | Keys | Source | Needed when |
+|---|---|---|---|
+| `n8n-enterprise-secrets` | `N8N_ENCRYPTION_KEY` | you generate it (`openssl rand -hex 32`); **back it up** | always, unless `existing_n8n_core_secret_name` is set |
+| `n8n-license-secret` (or the ref's name) | `license-key` | your license | one of `n8n_license_key_secret_ref`, `n8n_license_cert_secret_ref` |
+| `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | you generate it | always |
+| `n8n-enterprise-db-secret` | `password` | `n8n_database_password` output | managed Cloud SQL, or an external DB without a ref |
+| `n8n-redis-auth-secret` | `password` | `redis_auth_string` output | managed Memorystore with `redis_auth_enabled` |
+| `n8n-redis-tls-secret` | `ca.crt`, `tls` (`enable`) | `redis_server_ca_pem` output | managed Memorystore with in-transit encryption |
+| `n8n-redis-secret` | `password` | your external Redis password | external Redis without a ref |
+| `n8n-redis-username-secret` | `username` | your external Redis username | external Redis with `redis_username` |
+| `n8n-s3-secret` | `accessSecret` | `gcs_hmac_secret` output | module-created HMAC key, or BYO HMAC without `gcs_hmac_secret_name` |
+| `n8n-ca-bundle-secret` | `ca.crt` | `n8n_ca_bundle_pem` output | `n8n_extra_ca_pem` is set |
+
+The module rejects, in this mode, a literal `n8n_license_key`,
+`n8n_encryption_key`, `redis_password`, `n8n_database_password` and
+`gcs_hmac_secret`: with no Secret to put them in they would only be written to
+Terraform state. This is a hard validation, not the warning the repo uses for
+other ignored inputs. Use the matching `*_secret_ref` / `*_secret_name` inputs.
+The `n8n_encryption_key` output is `null` in this mode.
+
+`n8n_database_password` is `null` with `postgres_password_write_only = true`;
+supply that password yourself.
+
+## ServiceAccount and Workload Identity
+
+The Google side is Terraform-owned and follows `n8n_service_account_name`
+(`n8n_kube_svc_account`, plus `-pull` when `n8n_image_pull_secrets` is set). The
+chart creates an annotated account unless pull secrets are set; then you create
+`n8n_service_account_name` with the annotation
+`iam.gke.io/gcp-service-account: <workload_identity_service_account>` and the
+image pull secrets. A wrong name or a missing annotation silently falls back to
+the node's identity ([`troubleshooting.md`](./troubleshooting.md)).
+
+## Ingress
+
+Keep the module's annotations and route contract:
+`kubernetes.io/ingress.class: gce`, `kubernetes.io/ingress.global-static-ip-name`
+(`static_ip_name`), `networking.gke.io/v1beta1.FrontendConfig:
+n8n-frontendconfig`, and `networking.gke.io/managed-certificates:
+n8n-managed-cert` (`tls_mode = google_managed`) or
+`ingress.gcp.kubernetes.io/pre-shared-cert` (`ssl_certificate_name`). Route
+every host in `n8n_ingress_hosts`: `n8n_webhook_route_prefixes` to
+`n8n_webhook_service_name`, then `n8n_main_route_prefixes` to
+`n8n_main_service_name`, on `n8n_service_port`. Generate the Ingress from those
+outputs (the example README shows a `jq` one-liner) rather than copying path
+lists: they change with the module. See [`ingress-options.md`](./ingress-options.md).
+
+A `ManagedCertificate` only provisions once DNS resolves to `static_ip`, which
+the module's A-record provides when `cloud_dns_zone_name` is set.
+
+## Optional objects
+
+The module would create these with its defaults; adjust to your
+`n8n_webhook_hpa_*` and PDB settings. The selectors are the labels the chart puts
+on the Deployments' pods.
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: n8n-webhook-processor }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: n8n-webhook-processor }
+  minReplicas: 2
+  maxReplicas: 50
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 65 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: n8n-webhook-processor }
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: n8n
+      app.kubernetes.io/instance: n8n
+      app.kubernetes.io/component: webhook-processor
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: n8n-worker }
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: n8n
+      app.kubernetes.io/instance: n8n
+      app.kubernetes.io/component: worker
+```
+
+## Teardown
+
+Delete the Ingress you installed and wait for the Google Cloud load balancer to
+be released **before** `terraform destroy`. In the default mode the module
+deletes the Ingress and pauses 60 seconds for the load balancer to release; with
+an operator-owned Ingress it cannot, and the static IP, Cloud Armor policy and
+VPC fail to delete while the load balancer still uses them. Then uninstall n8n
+and KEDA, delete the namespace, and follow [`destroy-cleanup.md`](./destroy-cleanup.md).

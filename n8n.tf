@@ -6,7 +6,7 @@
 # see locals.tf's effective_encryption_key, which prefers that direct value.
 
 resource "random_id" "n8n_encryption_key" {
-  count = local.manage_core_secret && var.n8n_encryption_key == null ? 1 : 0
+  count = var.create_kubernetes_resources && local.manage_core_secret && var.n8n_encryption_key == null ? 1 : 0
 
   byte_length = 32
 }
@@ -18,6 +18,8 @@ resource "random_id" "n8n_encryption_key" {
 # Only read when n8n_task_runners_enabled = true.
 
 resource "random_password" "task_runner_token" {
+  count = var.create_kubernetes_resources ? 1 : 0
+
   length  = 32
   special = false
 }
@@ -30,13 +32,15 @@ resource "random_password" "task_runner_token" {
 # other Secret-ownership toggle: there is no secret-ref alternative for this
 # input.
 resource "kubernetes_secret_v1" "n8n_task_runner_token" {
+  count = var.create_kubernetes_resources ? 1 : 0
+
   metadata {
-    name      = "n8n-task-runner-token"
+    name      = local.k8s_secret_names.task_runner_token
     namespace = local.effective_namespace
   }
 
   data = {
-    N8N_RUNNERS_AUTH_TOKEN = random_password.task_runner_token.result
+    N8N_RUNNERS_AUTH_TOKEN = random_password.task_runner_token[0].result
   }
 
   depends_on = [kubernetes_namespace.n8n]
@@ -49,7 +53,7 @@ resource "kubernetes_secret_v1" "n8n_task_runner_token" {
 # safe whether or not the module owns the namespace.
 
 resource "kubernetes_namespace" "n8n" {
-  count = var.create_namespace ? 1 : 0
+  count = var.create_namespace && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name = var.n8n_kube_namespace
@@ -66,10 +70,10 @@ resource "kubernetes_namespace" "n8n" {
 # Multi-main needs two secrets: one for core n8n config, one for the DB password.
 
 resource "kubernetes_secret" "n8n" {
-  count = local.manage_core_secret ? 1 : 0
+  count = local.manage_core_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-enterprise-secrets"
+    name      = local.k8s_secret_names.core
     namespace = local.effective_namespace
   }
 
@@ -107,10 +111,10 @@ resource "kubernetes_secret" "n8n" {
 # local.n8n_license_cert_env); see locals.tf's manage_license_secret /
 # effective_license_secret_*.
 resource "kubernetes_secret" "n8n_license" {
-  count = local.manage_license_secret ? 1 : 0
+  count = local.manage_license_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-license-secret"
+    name      = local.k8s_secret_names.license
     namespace = local.effective_namespace
   }
 
@@ -124,10 +128,10 @@ resource "kubernetes_secret" "n8n_license" {
 # Skipped when postgres_password_write_only = true (the caller supplies
 # n8n_database_password_secret_ref instead; see locals.tf's manage_db_secret).
 resource "kubernetes_secret" "n8n_db" {
-  count = local.manage_db_secret ? 1 : 0
+  count = local.manage_db_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-enterprise-db-secret"
+    name      = local.k8s_secret_names.db
     namespace = local.effective_namespace
   }
 
@@ -148,10 +152,10 @@ resource "kubernetes_secret" "n8n_db" {
 # reference (redis_password_secret_ref, used as-is); see locals.tf's
 # manage_redis_secret / effective_redis_password_secret_*.
 resource "kubernetes_secret" "n8n_redis" {
-  count = local.manage_redis_secret ? 1 : 0
+  count = local.manage_redis_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-redis-secret"
+    name      = local.k8s_secret_names.redis
     namespace = local.effective_namespace
   }
 
@@ -167,10 +171,10 @@ resource "kubernetes_secret" "n8n_redis" {
 # authenticationRef via secretTargetRef, not a plain trigger-metadata value).
 # n8n itself takes redis_username as a plain chart value below.
 resource "kubernetes_secret" "n8n_redis_username" {
-  count = local.manage_redis_username_secret ? 1 : 0
+  count = local.manage_redis_username_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-redis-username-secret"
+    name      = local.k8s_secret_names.redis_username
     namespace = local.effective_namespace
   }
 
@@ -185,10 +189,10 @@ resource "kubernetes_secret" "n8n_redis_username" {
 # is enabled. Node.js and KEDA do not trust that private CA by default, so keep
 # the provider-returned certificate in the workload namespace for both clients.
 resource "kubernetes_secret" "n8n_redis_tls" {
-  count = local.manage_redis_tls_ca ? 1 : 0
+  count = local.manage_redis_tls_ca && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-redis-tls-secret"
+    name      = local.k8s_secret_names.redis_tls
     namespace = local.effective_namespace
   }
 
@@ -203,10 +207,10 @@ resource "kubernetes_secret" "n8n_redis_tls" {
 # Caller-supplied extra CA (n8n_extra_ca_pem), merged with the Memorystore CA
 # when that is managed, because Node honours only one NODE_EXTRA_CA_CERTS file.
 resource "kubernetes_secret_v1" "n8n_ca_bundle" {
-  count = local.n8n_extra_ca_enabled ? 1 : 0
+  count = local.n8n_extra_ca_enabled && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-ca-bundle-secret"
+    name      = local.k8s_secret_names.ca_bundle
     namespace = local.effective_namespace
   }
 
@@ -222,10 +226,10 @@ resource "kubernetes_secret_v1" "n8n_ca_bundle" {
 # Skipped when the caller supplies an existing Secret (gcs_hmac_secret_name); see
 # the BYO-HMAC locals in gcs.tf.
 resource "kubernetes_secret" "n8n_s3" {
-  count = local.manage_s3_secret ? 1 : 0
+  count = local.manage_s3_secret && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
-    name      = "n8n-s3-secret"
+    name      = local.k8s_secret_names.s3
     namespace = local.effective_namespace
   }
 
@@ -246,7 +250,7 @@ resource "kubernetes_secret" "n8n_s3" {
 # the chart 1.x module, so upgrading an existing deployment leaves this
 # account and its Workload Identity binding as they are.
 resource "kubernetes_service_account_v1" "n8n" {
-  count = local.n8n_manages_service_account ? 1 : 0
+  count = local.n8n_manages_service_account && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = local.n8n_service_account_name
@@ -271,8 +275,11 @@ resource "kubernetes_service_account_v1" "n8n" {
   ]
 }
 
-# ── Helm release ──────────────────────────────────────────────────────────────
-# tests/scripts/check-helm-render.sh renders this resource's planned `values`
+# ── Helm values ───────────────────────────────────────────────────────────────
+# The chart's values live in a local so the release below and the
+# n8n_helm_values output (outputs.tf, used with create_kubernetes_resources =
+# false, where no release exists) both yamlencode the very same map.
+# tests/scripts/check-helm-render.sh renders the release's planned `values`
 # against the pinned chart for every run in tests/helm-render.tftest.hcl.
 # Adding a branch to the merge() below? Add its inputs to the run whose theme
 # fits, or a new run, so the branch is actually rendered too.
@@ -396,7 +403,7 @@ locals {
       local.manage_redis_tls_ca ? [{
         name = "redis-ca"
         secret = {
-          secretName = kubernetes_secret.n8n_redis_tls[0].metadata[0].name
+          secretName = local.k8s_secret_names.redis_tls
           items = [{
             key  = "ca.crt"
             path = "ca.crt"
@@ -862,7 +869,7 @@ locals {
       # the token now reaches the chart only through existingSecret/
       # existingSecretKey (kubernetes_secret_v1.n8n_task_runner_token above).
       authToken = {
-        existingSecret    = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name
+        existingSecret    = local.k8s_secret_names.task_runner_token
         existingSecretKey = "N8N_RUNNERS_AUTH_TOKEN"
       }
       # listenAddress is gone from the chart's values.schema.json: the broker
@@ -941,9 +948,26 @@ locals {
     # unset so an unconfigured module renders unchanged values.
     local.n8n_pod_labels_values,
   )
+
+  # The n8n 3.x image rule, shared by helm_release.n8n's precondition below and
+  # the twin on the n8n_helm_values output (outputs.tf), which applies it when
+  # there is no release to carry it. Keep the two in step. Only a readable
+  # version is checked (local.n8n_image_version_core).
+  n8n_image_ok_for_chart_2 = (
+    local.n8n_image_version_core == null ||
+    tonumber(try(local.n8n_image_version_core[0], 0)) >= 3
+  )
+  n8n_image_needs_n8n_3_error = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. See docs/upgrading-n8n.md#moving-from-chart-1x-to-20."
 }
 
+# ── Helm release ──────────────────────────────────────────────────────────────
+# One instance, or none with create_kubernetes_resources = false (the operator
+# installs the chart from the n8n_helm_values output). Its two preconditions
+# below have twins on that output (outputs.tf): keep them in step.
+
 resource "helm_release" "n8n" {
+  count = var.create_kubernetes_resources ? 1 : 0
+
   name       = "n8n"
   repository = var.n8n_chart_repository
   chart      = "n8n"
@@ -986,11 +1010,8 @@ resource "helm_release" "n8n" {
     # because the chart's own appVersion applies, and a tag with no version
     # cannot be judged.
     precondition {
-      condition = (
-        local.n8n_image_version_core == null ||
-        tonumber(local.n8n_image_version_core[0]) >= 3
-      )
-      error_message = local.n8n_image_version_core == null ? "" : "The pinned n8n image reads as version ${local.n8n_image_version_core[0]}.${local.n8n_image_version_core[1]} (from n8n_image_tag, or from n8n_task_runner_image_tag for a custom image whose tag carries no version), but n8n chart 2.x needs n8n 3.x: it configures task runners the way n8n 3.x expects, and an n8n 2.x main stops at startup with a missing runner token. Set n8n_image_tag to an n8n 3.x version, or leave it null to use the chart's own version. See docs/upgrading-n8n.md#moving-from-chart-1x-to-20."
+      condition     = local.n8n_image_ok_for_chart_2
+      error_message = local.n8n_image_needs_n8n_3_error
     }
   }
 
@@ -1005,6 +1026,11 @@ resource "helm_release" "n8n" {
     # database does not accept yet.
     google_sql_user.n8n,
     google_redis_instance.n8n,
+    kubernetes_secret.n8n,
+    kubernetes_secret.n8n_license,
+    kubernetes_secret.n8n_db,
+    kubernetes_secret.n8n_s3,
+    kubernetes_secret.redis_auth,
     kubernetes_secret.n8n_redis,
     kubernetes_secret.n8n_redis_username,
     kubernetes_secret.n8n_redis_tls,
@@ -1029,10 +1055,10 @@ resource "helm_release" "n8n" {
 # worker floor) would block every voluntary eviction and stall node drains.
 # Worker pool pods carry component=worker-group, so the worker budget never
 # overlaps them (a pod matched by two budgets cannot be evicted at all).
-# Referencing helm_release.n8n.name orders each budget after the release on
+# Referencing helm_release.n8n[0].name orders each budget after the release on
 # create and before it on destroy, so no explicit depends_on is needed.
 resource "kubernetes_pod_disruption_budget_v1" "n8n_webhook" {
-  count = var.n8n_webhook_pdb_enabled ? 1 : 0
+  count = var.n8n_webhook_pdb_enabled && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = "n8n-webhook-processor"
@@ -1045,7 +1071,7 @@ resource "kubernetes_pod_disruption_budget_v1" "n8n_webhook" {
     selector {
       match_labels = {
         "app.kubernetes.io/name"      = "n8n"
-        "app.kubernetes.io/instance"  = helm_release.n8n.name
+        "app.kubernetes.io/instance"  = helm_release.n8n[0].name
         "app.kubernetes.io/component" = "webhook-processor"
       }
     }
@@ -1053,7 +1079,7 @@ resource "kubernetes_pod_disruption_budget_v1" "n8n_webhook" {
 }
 
 resource "kubernetes_pod_disruption_budget_v1" "n8n_worker" {
-  count = var.n8n_worker_pdb_enabled ? 1 : 0
+  count = var.n8n_worker_pdb_enabled && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = "n8n-worker"
@@ -1066,7 +1092,7 @@ resource "kubernetes_pod_disruption_budget_v1" "n8n_worker" {
     selector {
       match_labels = {
         "app.kubernetes.io/name"      = "n8n"
-        "app.kubernetes.io/instance"  = helm_release.n8n.name
+        "app.kubernetes.io/instance"  = helm_release.n8n[0].name
         "app.kubernetes.io/component" = "worker"
       }
     }
@@ -1081,7 +1107,7 @@ resource "kubernetes_pod_disruption_budget_v1" "n8n_worker" {
 # spec.tls Secret.
 
 resource "kubernetes_ingress_v1" "n8n" {
-  count = var.create_ingress ? 1 : 0
+  count = var.create_ingress && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = "n8n-ingress"
@@ -1202,7 +1228,7 @@ resource "kubernetes_ingress_v1" "n8n" {
 #   3. kubernetes_namespace.n8n        (namespace deleted, resources fully gone)
 
 resource "time_sleep" "wait_for_lb_cleanup" {
-  count = var.create_ingress ? 1 : 0
+  count = var.create_ingress && var.create_kubernetes_resources ? 1 : 0
 
   destroy_duration = "60s"
 

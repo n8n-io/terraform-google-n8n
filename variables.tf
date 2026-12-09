@@ -229,6 +229,38 @@ variable "create_namespace" {
   nullable    = false
 }
 
+variable "create_kubernetes_resources" {
+  description = "When true (the default), the module creates everything inside the cluster as well as the Google Cloud resources: KEDA, the pd-balanced StorageClass, the namespace, Secrets and ServiceAccount, the n8n Helm release, the webhook HPA and PodDisruptionBudgets, the Ingress and its BackendConfig/FrontendConfig/ManagedCertificate, and the Redis exporter. Set to false for infrastructure-only mode: Terraform provisions Google Cloud resources only and makes no call to the Kubernetes API, so no kubernetes, helm or kubectl provider needs to be configured, and a cluster operator installs the controllers and n8n with their own tooling (Helm, Argo CD, Flux) from the n8n_helm_values, n8n_chart_repository and n8n_chart_version outputs and the *_manifest outputs. In that mode this input silently overrides install_keda, create_pd_balanced_storage_class, create_namespace, n8n_webhook_hpa_enabled, n8n_webhook_pdb_enabled, n8n_worker_pdb_enabled, redis_exporter_enabled and every toggle that creates a Kubernetes Secret (Terraform cannot tell a default true from an explicit one, so there is no warning); the operator owns every Secret the Helm values reference (see docs/infrastructure-only.md) and the module generates no encryption key or task-runner token. create_ingress is not overridden: the static IP, Cloud DNS records, certificate material and Cloud Armor policy stay module-managed, and only the Ingress object and its custom resources become the operator's. Literal n8n_license_key, n8n_encryption_key, redis_password, n8n_database_password and gcs_hmac_secret are rejected in that mode because nothing would read them back out of Terraform state; use the matching *_secret_ref inputs. Intended for new deployments: setting this to false on a running deployment makes Terraform uninstall n8n and delete the namespace and the Secrets it created, and there is no migration path."
+  type        = bool
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.n8n_license_key == null
+    error_message = "n8n_license_key must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it, so a literal key would only be written to Terraform state. Use n8n_license_key_secret_ref or n8n_license_cert_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.n8n_encryption_key == null
+    error_message = "n8n_encryption_key must be null when create_kubernetes_resources = false: the module creates no core Secret, so a literal key would only be written to Terraform state. Create the n8n-enterprise-secrets Secret yourself, or point existing_n8n_core_secret_name at one."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.redis_password == null
+    error_message = "redis_password must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use redis_password_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.n8n_database_password == null
+    error_message = "n8n_database_password must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use n8n_database_password_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.gcs_hmac_secret == ""
+    error_message = "gcs_hmac_secret must be empty when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it. Use gcs_hmac_secret_name."
+  }
+}
+
 # ── Existing core Secret (n8n_kube_namespace) ─────────────────────────────────
 
 variable "n8n_encryption_key" {

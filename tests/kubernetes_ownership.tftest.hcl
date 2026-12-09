@@ -78,7 +78,7 @@ run "existing_namespace_creates_no_namespace_resource" {
   }
 
   assert {
-    condition     = helm_release.n8n.namespace == "existing-n8n"
+    condition     = one(helm_release.n8n).namespace == "existing-n8n"
     error_message = "The n8n Helm release must target the existing namespace."
   }
 
@@ -141,7 +141,7 @@ run "license_key_secret_ref_wires_into_helm_values" {
   }
 
   assert {
-    condition     = helm_release.n8n.namespace == "n8n"
+    condition     = one(helm_release.n8n).namespace == "n8n"
     error_message = "A license Secret reference must still plan cleanly."
   }
 
@@ -1010,12 +1010,12 @@ run "task_runner_token_secret_is_independent_of_task_runners_toggle" {
   }
 
   assert {
-    condition     = kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    condition     = one(kubernetes_secret_v1.n8n_task_runner_token).metadata[0].name == "n8n-task-runner-token"
     error_message = "kubernetes_secret_v1.n8n_task_runner_token must always be created, regardless of n8n_task_runners_enabled: the chart only ever reads the token through taskRunners.authToken.existingSecret."
   }
 
   assert {
-    condition     = contains(keys(kubernetes_secret_v1.n8n_task_runner_token.data), "N8N_RUNNERS_AUTH_TOKEN")
+    condition     = contains(keys(one(kubernetes_secret_v1.n8n_task_runner_token).data), "N8N_RUNNERS_AUTH_TOKEN")
     error_message = "kubernetes_secret_v1.n8n_task_runner_token must carry N8N_RUNNERS_AUTH_TOKEN."
   }
 }
@@ -1030,7 +1030,7 @@ run "task_runner_token_secret_survives_caller_managed_core_secrets" {
   }
 
   assert {
-    condition     = length(kubernetes_secret.n8n) == 0 && kubernetes_secret_v1.n8n_task_runner_token.metadata[0].name == "n8n-task-runner-token"
+    condition     = length(kubernetes_secret.n8n) == 0 && one(kubernetes_secret_v1.n8n_task_runner_token).metadata[0].name == "n8n-task-runner-token"
     error_message = "The task runner token Secret must still be created when the caller owns the core Secret: it never depends on kubernetes_secret.n8n."
   }
 }

@@ -41,7 +41,7 @@ run "chart_repository_defaults_to_public_upstream" {
   }
 
   assert {
-    condition     = helm_release.n8n.repository == "oci://ghcr.io/n8n-io/n8n-helm-chart"
+    condition     = one(helm_release.n8n).repository == "oci://ghcr.io/n8n-io/n8n-helm-chart"
     error_message = "helm_release.n8n.repository should use n8n_chart_repository."
   }
 }
@@ -54,7 +54,7 @@ run "chart_repository_accepts_private_mirror" {
   }
 
   assert {
-    condition     = helm_release.n8n.repository == "https://charts.internal.example.com/n8n"
+    condition     = one(helm_release.n8n).repository == "https://charts.internal.example.com/n8n"
     error_message = "helm_release.n8n.repository should use a supplied private mirror."
   }
 }

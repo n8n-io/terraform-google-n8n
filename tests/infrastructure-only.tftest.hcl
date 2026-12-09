@@ -1,0 +1,423 @@
+# Plan-time tests for create_kubernetes_resources = false (infrastructure-only
+# mode): Terraform provisions Google Cloud resources only, makes no Kubernetes
+# API call, and the operator installs the controllers and n8n from the module's
+# outputs. Counterpart of terraform-aws-n8n#217 and terraform-azurerm-n8n#102.
+#
+# n8n_helm_values is a computed string (it reads attributes of resources that
+# do not exist yet under the mock provider), so these assert on the plan-known
+# locals and outputs around it. The byte-identity of the output and the
+# release's own values, and the provider-less plan/apply, are verified by the
+# live runs and the isolated-provider check described in
+# openspec/changes/add-infrastructure-only-mode/design.md.
+
+mock_provider "google" {
+  mock_data "google_container_cluster" {
+    defaults = {
+      endpoint        = "10.0.0.2"
+      networking_mode = "VPC_NATIVE"
+      master_auth = [{
+        client_certificate        = ""
+        client_certificate_config = []
+        client_key                = ""
+        cluster_ca_certificate    = "ZmFrZS1jYQ=="
+      }]
+      workload_identity_config = [{ workload_pool = "test-project.svc.id.goog" }]
+    }
+  }
+}
+mock_provider "google-beta" {}
+mock_provider "kubernetes" {}
+mock_provider "kubectl" {}
+mock_provider "helm" {}
+mock_provider "random" {}
+mock_provider "time" {}
+
+variables {
+  project_id                  = "test-project"
+  gcp_region                  = "us-east4"
+  friendly_name_prefix        = "test"
+  n8n_fqdn                    = "n8n.test.example.com"
+  create_kubernetes_resources = false
+  n8n_license_key_secret_ref = {
+    name = "operator-license"
+    key  = "license-key"
+  }
+}
+
+# ── No Kubernetes-API resource has an instance ────────────────────────────────
+
+run "no_kubernetes_resource_is_planned" {
+  command = plan
+
+  # Every toggle that would otherwise create something in the cluster is set
+  # on, to show create_kubernetes_resources overrides them.
+  variables {
+    install_keda                     = true
+    create_pd_balanced_storage_class = true
+    create_namespace                 = true
+    n8n_webhook_hpa_enabled          = true
+    n8n_webhook_pdb_enabled          = true
+    n8n_worker_pdb_enabled           = true
+    redis_exporter_enabled           = true
+    create_ingress                   = true
+    n8n_extra_ca_pem                 = null
+  }
+
+  assert {
+    condition = (
+      length(helm_release.n8n) == 0 &&
+      length(kubernetes_namespace.n8n) == 0 &&
+      length(kubernetes_secret.n8n) == 0 &&
+      length(kubernetes_secret.n8n_license) == 0 &&
+      length(kubernetes_secret.n8n_db) == 0 &&
+      length(kubernetes_secret.n8n_redis_tls) == 0 &&
+      length(kubernetes_secret.n8n_s3) == 0 &&
+      length(kubernetes_secret.redis_auth) == 0 &&
+      length(kubernetes_secret_v1.n8n_task_runner_token) == 0 &&
+      length(kubernetes_service_account_v1.n8n) == 0
+    )
+    error_message = "With create_kubernetes_resources = false the namespace, every Secret, the ServiceAccount and the Helm release must have no instance."
+  }
+
+  assert {
+    condition = (
+      length(random_password.task_runner_token) == 0 &&
+      length(random_id.n8n_encryption_key) == 0 &&
+      length(terraform_data.redis_auth_gate) == 0
+    )
+    error_message = "The module must generate no task-runner token and no encryption key in infrastructure-only mode."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_pod_disruption_budget_v1.n8n_webhook) == 0 &&
+      length(kubernetes_pod_disruption_budget_v1.n8n_worker) == 0 &&
+      length(kubernetes_horizontal_pod_autoscaler_v2.n8n_webhook) == 0 &&
+      length(kubernetes_deployment_v1.redis_exporter) == 0 &&
+      length(kubernetes_service_v1.redis_exporter) == 0
+    )
+    error_message = "The webhook HPA, both PodDisruptionBudgets and the Redis exporter must have no instance."
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_ingress_v1.n8n) == 0 &&
+      length(time_sleep.wait_for_lb_cleanup) == 0 &&
+      length(kubectl_manifest.backendconfig) == 0 &&
+      length(kubectl_manifest.frontendconfig) == 0 &&
+      length(kubectl_manifest.managed_certificate) == 0 &&
+      length(kubectl_manifest.redis_trigger_auth) == 0
+    )
+    error_message = "The Ingress, its custom resources, the KEDA TriggerAuthentication and the LB cleanup pause must have no instance."
+  }
+
+  assert {
+    condition     = output.n8n_encryption_key == null
+    error_message = "The module owns no encryption key in infrastructure-only mode."
+  }
+
+  assert {
+    condition     = output.lb_ingress_ip == null && output.redis_exporter_service_name == null
+    error_message = "Outputs that read a Kubernetes object must be null when the module creates none."
+  }
+}
+
+# ── Google Cloud resources stay module-managed ────────────────────────────────
+
+run "gcp_resources_and_ingress_frontend_stay_module_owned" {
+  command = plan
+
+  assert {
+    condition     = length(google_compute_global_address.lb) == 1 && output.static_ip_name != null
+    error_message = "The static IP does not depend on a Kubernetes object and must stay module-managed (create_ingress is not overridden)."
+  }
+
+  assert {
+    condition     = length(google_container_cluster.n8n) == 1 && length(google_sql_database_instance.n8n) == 1 && length(google_redis_instance.n8n) == 1
+    error_message = "GKE, Cloud SQL and Memorystore must still be created."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n]"
+    error_message = "The Workload Identity binding must stay module-managed."
+  }
+}
+
+run "create_ingress_false_still_drops_the_frontend" {
+  command = plan
+
+  variables {
+    create_ingress = false
+  }
+
+  assert {
+    condition     = length(google_compute_global_address.lb) == 0 && output.static_ip_name == null && output.n8n_backendconfig_manifest == null && output.n8n_frontendconfig_manifest == null && output.n8n_managed_certificate_manifest == null
+    error_message = "create_ingress = false must still remove the static IP and null the manifest outputs."
+  }
+}
+
+# ── Names the operator must use ───────────────────────────────────────────────
+
+run "secret_names_are_constants_not_resource_attributes" {
+  command = plan
+
+  variables {
+    redis_auth_enabled               = true
+    redis_transit_encryption_enabled = true
+  }
+
+  assert {
+    condition = (
+      local.effective_core_secret_name == "n8n-enterprise-secrets" &&
+      local.effective_db_password_secret_name == "n8n-enterprise-db-secret" &&
+      nonsensitive(local.effective_redis_password_secret_name) == "n8n-redis-auth-secret" &&
+      nonsensitive(local.effective_license_secret_name) == "operator-license"
+    )
+    error_message = "The Helm values must reference the documented Secret names whether or not the module creates them; a *_secret_ref still replaces its name."
+  }
+
+  assert {
+    condition     = output.n8n_secret_names.task_runner_token == "n8n-task-runner-token" && output.n8n_secret_names.redis_tls == "n8n-redis-tls-secret" && output.n8n_secret_names.s3 == "n8n-s3-secret"
+    error_message = "n8n_secret_names must publish the names the operator creates."
+  }
+
+  assert {
+    condition     = output.n8n_chart_version == var.n8n_chart_version && output.n8n_chart_repository == var.n8n_chart_repository
+    error_message = "The chart repository and version outputs must match the inputs the values were rendered for."
+  }
+}
+
+run "manifest_outputs_are_plan_known_yaml" {
+  command = plan
+
+  variables {
+    redis_auth_enabled               = true
+    redis_transit_encryption_enabled = true
+  }
+
+  # yamlencode quotes every key and string, so match the quoted form.
+  assert {
+    condition = (
+      strcontains(output.n8n_backendconfig_manifest, "\"kind\": \"BackendConfig\"") &&
+      strcontains(output.n8n_backendconfig_manifest, "\"name\": \"n8n-backendconfig\"") &&
+      strcontains(output.n8n_frontendconfig_manifest, "\"kind\": \"FrontendConfig\"") &&
+      strcontains(output.n8n_managed_certificate_manifest, "\"kind\": \"ManagedCertificate\"") &&
+      strcontains(output.n8n_managed_certificate_manifest, "\"n8n.test.example.com\"")
+    )
+    error_message = "The CRD manifest outputs must carry the same objects the module would apply."
+  }
+
+  assert {
+    condition     = strcontains(nonsensitive(output.n8n_keda_trigger_authentication_manifest), "\"name\": \"n8n-redis-auth-secret\"") && strcontains(nonsensitive(output.n8n_keda_trigger_authentication_manifest), "\"name\": \"n8n-redis-tls-secret\"")
+    error_message = "The TriggerAuthentication manifest must reference the operator-created Redis Secrets by their documented names."
+  }
+}
+
+run "manifest_matches_the_applied_manifest_in_the_default_mode" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = true
+    n8n_license_key             = "test-license-key-not-real"
+    n8n_license_key_secret_ref  = null
+  }
+
+  assert {
+    condition = (
+      kubectl_manifest.backendconfig[0].yaml_body == output.n8n_backendconfig_manifest &&
+      kubectl_manifest.frontendconfig[0].yaml_body == output.n8n_frontendconfig_manifest &&
+      kubectl_manifest.managed_certificate[0].yaml_body == output.n8n_managed_certificate_manifest
+    )
+    error_message = "The manifest outputs must be byte-identical to what kubectl_manifest applies."
+  }
+
+  assert {
+    condition     = length(helm_release.n8n) == 1 && length(kubernetes_secret_v1.n8n_task_runner_token) == 1 && length(random_password.task_runner_token) == 1
+    error_message = "The default mode must keep creating the release and the task-runner token."
+  }
+}
+
+# ── ServiceAccount and Workload Identity ──────────────────────────────────────
+
+run "pull_secrets_leave_the_service_account_to_the_operator" {
+  command = plan
+
+  variables {
+    n8n_image_pull_secrets = ["registry-credentials"]
+    n8n_image_repository   = "registry.example.com/n8n"
+    n8n_image_tag          = "3.5.2"
+
+    n8n_task_runner_image_tag = "3.5.2"
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n) == 0
+    error_message = "The module must not create the ServiceAccount in infrastructure-only mode."
+  }
+
+  assert {
+    condition     = output.n8n_service_account_name == "n8n-pull"
+    error_message = "n8n_service_account_name must tell the operator which account to create."
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.n8n_workload_identity.member == "serviceAccount:test-project.svc.id.goog[n8n/n8n-pull]"
+    error_message = "The Workload Identity binding must keep following the effective account name."
+  }
+}
+
+# ── Literal credentials are rejected ──────────────────────────────────────────
+
+run "literal_license_key_is_rejected" {
+  command = plan
+
+  variables {
+    n8n_license_key            = "test-license-key-not-real"
+    n8n_license_key_secret_ref = null
+  }
+
+  expect_failures = [var.create_kubernetes_resources]
+}
+
+run "literal_encryption_key_is_rejected" {
+  command = plan
+
+  variables {
+    n8n_encryption_key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+
+  expect_failures = [var.create_kubernetes_resources]
+}
+
+run "literal_redis_password_is_rejected" {
+  command = plan
+
+  variables {
+    create_redis_instance = false
+    redis_host            = "10.1.2.3"
+    redis_password        = "external-redis-password"
+  }
+
+  expect_failures = [var.create_kubernetes_resources]
+}
+
+run "literal_database_password_is_rejected" {
+  command = plan
+
+  variables {
+    create_postgres_instance = false
+    n8n_database_host        = "10.9.8.7"
+    n8n_database_password    = "external-db-password"
+  }
+
+  expect_failures = [var.create_kubernetes_resources]
+}
+
+run "literal_hmac_secret_is_rejected" {
+  command = plan
+
+  variables {
+    create_gcs_bucket              = false
+    existing_gcs_bucket_name       = "existing-bucket"
+    gcs_hmac_service_account_email = "byo-hmac@test-project.iam.gserviceaccount.com"
+    gcs_hmac_access_id             = "GOOG1EXAMPLEACCESSID"
+    gcs_hmac_secret                = "byo-hmac-secret"
+  }
+
+  expect_failures = [var.create_kubernetes_resources]
+}
+
+run "secret_references_remain_accepted" {
+  command = plan
+
+  variables {
+    create_postgres_instance = false
+    n8n_database_host        = "10.9.8.7"
+    n8n_database_password_secret_ref = {
+      name = "external-db-credentials"
+    }
+
+    create_redis_instance = false
+    redis_host            = "10.1.2.3"
+    redis_password_secret_ref = {
+      name = "external-redis-credentials"
+    }
+
+    create_gcs_bucket              = false
+    existing_gcs_bucket_name       = "existing-bucket"
+    gcs_hmac_service_account_email = "byo-hmac@test-project.iam.gserviceaccount.com"
+    gcs_hmac_access_id             = "GOOG1EXAMPLEACCESSID"
+    gcs_hmac_secret_name           = "existing-hmac-secret"
+  }
+
+  assert {
+    condition     = local.effective_db_password_secret_name == "external-db-credentials" && local.effective_redis_password_secret_name == "external-redis-credentials" && local.s3_secret_name == "existing-hmac-secret"
+    error_message = "Every *_secret_ref must keep replacing the matching Secret name in infrastructure-only mode."
+  }
+}
+
+# ── Twin preconditions on the n8n_helm_values output ──────────────────────────
+# helm_release.n8n has no instance in this mode, so the output carries its two
+# preconditions. Each is checked on its own.
+
+run "image_below_3_fails_on_the_values_output" {
+  command = plan
+
+  variables {
+    n8n_image_tag = "2.44.5"
+  }
+
+  expect_failures = [output.n8n_helm_values]
+}
+
+run "custom_image_runner_tag_below_3_fails_on_the_values_output" {
+  command = plan
+
+  variables {
+    n8n_image_repository      = "registry.example.com/n8n"
+    n8n_image_tag             = "mypackages"
+    n8n_task_runner_image_tag = "2.44.5"
+  }
+
+  expect_failures = [output.n8n_helm_values]
+}
+
+run "image_3_x_passes_the_values_output" {
+  command = plan
+
+  variables {
+    n8n_image_tag = "3.5.2"
+  }
+
+  assert {
+    condition     = local.n8n_image_ok_for_chart_2
+    error_message = "An n8n 3.x image must pass the chart 2.x image rule."
+  }
+}
+
+run "worker_pools_on_a_numbered_chart_fail_on_the_values_output" {
+  command = plan
+
+  variables {
+    n8n_worker_pools = [
+      { name = "heavy" },
+    ]
+  }
+
+  expect_failures = [output.n8n_helm_values]
+}
+
+run "default_mode_reports_the_image_rule_on_the_release_only" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = true
+    n8n_license_key             = "test-license-key-not-real"
+    n8n_license_key_secret_ref  = null
+    n8n_image_tag               = "2.44.5"
+  }
+
+  # The output's twin applies only without a release; expecting just the
+  # release here fails the run if the output also reported the failure.
+  expect_failures = [helm_release.n8n]
+}

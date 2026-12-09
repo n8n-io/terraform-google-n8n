@@ -17,6 +17,12 @@ Memorystore, GCS, namespace, ingress, autoscaling) this module can hand off
 entirely. The rows below cover responsibilities that exist regardless of
 which layer ownership mode is selected.
 
+With `create_kubernetes_resources = false` the boundary moves further: the
+module creates nothing inside the cluster and makes no Kubernetes API call, so
+every row below that describes a controller, a Kubernetes Secret, the Ingress,
+or the n8n release becomes the caller's. See
+[`docs/infrastructure-only.md`](./infrastructure-only.md).
+
 | Area | What the module does | What the caller owns | Related input / doc |
 |---|---|---|---|
 | Cluster security add-ons and policy | With `create_gke = true`, creates the GKE cluster with Workload Identity, Dataplane V2, shielded nodes, intranode visibility, and an optional control-plane authorized-networks allowlist. With `create_gke = false`, attaches to an existing cluster and only checks that it is VPC-native and has Workload Identity enabled, in the project's own pool unless `existing_gke_workload_identity_pool` is set; it does not change that cluster's settings. | On a customer-managed cluster, every setting in the left column is the caller's. Binary Authorization (Checkov `CKV_GCP_66`), RBAC via Google Groups (`CKV_GCP_65`), GKE application-layer secrets encryption (a KMS-backed `database_encryption` block), and the Security Posture dashboard are not enabled by the module; the first two require platform decisions (an attestor pipeline, an existing Cloud Identity group) this module does not own, and the others are not wired at all. Enable them against the resulting cluster out of band, or fork `gke.tf`. | `create_gke`, `gke_control_plane_authorized_networks`; [`gke.tf`](../gke.tf) (see the `CKV_GCP_65`/`CKV_GCP_66` resource comments) |

@@ -9,11 +9,13 @@
 #
 # The n8n Services (created by the Helm chart) reference the BackendConfig via a
 # cloud.google.com/backend-config annotation set in the chart values (n8n.tf).
+#
+# Each body lives in a local so the kubectl_manifest below and the matching
+# *_manifest output (outputs.tf) are the same string: with
+# create_kubernetes_resources = false the operator applies the output instead.
 
-resource "kubectl_manifest" "backendconfig" {
-  count = var.create_ingress ? 1 : 0
-
-  yaml_body = yamlencode({
+locals {
+  n8n_backendconfig_yaml = yamlencode({
     apiVersion = "cloud.google.com/v1"
     kind       = "BackendConfig"
     metadata = {
@@ -43,13 +45,7 @@ resource "kubectl_manifest" "backendconfig" {
     } : {})
   })
 
-  depends_on = [kubernetes_namespace.n8n]
-}
-
-resource "kubectl_manifest" "frontendconfig" {
-  count = var.create_ingress ? 1 : 0
-
-  yaml_body = yamlencode({
+  n8n_frontendconfig_yaml = yamlencode({
     apiVersion = "networking.gke.io/v1beta1"
     kind       = "FrontendConfig"
     metadata = {
@@ -66,16 +62,7 @@ resource "kubectl_manifest" "frontendconfig" {
     } : {})
   })
 
-  depends_on = [kubernetes_namespace.n8n]
-}
-
-# Google-managed certificate (only for tls_mode = google_managed). Provisions
-# once the DNS A-record points at the static IP; the Ingress references it by
-# name via the networking.gke.io/managed-certificates annotation (n8n.tf).
-resource "kubectl_manifest" "managed_certificate" {
-  count = var.create_ingress && var.tls_mode == "google_managed" ? 1 : 0
-
-  yaml_body = yamlencode({
+  n8n_managed_certificate_yaml = yamlencode({
     apiVersion = "networking.gke.io/v1"
     kind       = "ManagedCertificate"
     metadata = {
@@ -90,6 +77,31 @@ resource "kubectl_manifest" "managed_certificate" {
       domains = local.n8n_effective_ingress_hosts
     }
   })
+}
+
+resource "kubectl_manifest" "backendconfig" {
+  count = var.create_ingress && var.create_kubernetes_resources ? 1 : 0
+
+  yaml_body = local.n8n_backendconfig_yaml
+
+  depends_on = [kubernetes_namespace.n8n]
+}
+
+resource "kubectl_manifest" "frontendconfig" {
+  count = var.create_ingress && var.create_kubernetes_resources ? 1 : 0
+
+  yaml_body = local.n8n_frontendconfig_yaml
+
+  depends_on = [kubernetes_namespace.n8n]
+}
+
+# Google-managed certificate (only for tls_mode = google_managed). Provisions
+# once the DNS A-record points at the static IP; the Ingress references it by
+# name via the networking.gke.io/managed-certificates annotation (n8n.tf).
+resource "kubectl_manifest" "managed_certificate" {
+  count = var.create_ingress && var.create_kubernetes_resources && var.tls_mode == "google_managed" ? 1 : 0
+
+  yaml_body = local.n8n_managed_certificate_yaml
 
   depends_on = [kubernetes_namespace.n8n]
 }

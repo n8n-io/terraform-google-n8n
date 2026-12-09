@@ -105,6 +105,10 @@ jobs:
         working-directory: examples/worker-pools
         run: terraform-docs --output-check .
 
+      - name: terraform-docs --output-check (examples/infrastructure-only)
+        working-directory: examples/infrastructure-only
+        run: terraform-docs --output-check .
+
       # modules/controllers is not the recursive-path default for a bare
       # `terraform-docs .` invocation from inside modules/, so it needs the
       # root config passed explicitly (see AGENTS.md).
@@ -174,6 +178,7 @@ jobs:
             "examples/customer-managed-gcs",
             "examples/customer-managed-everything",
             "examples/worker-pools",
+            "examples/infrastructure-only",
             "modules/controllers",
             "modules/controllers/examples/direct-use",
           ]
@@ -294,6 +299,7 @@ jobs:
             "examples/customer-managed-gcs",
             "examples/customer-managed-everything",
             "examples/worker-pools",
+            "examples/infrastructure-only",
             "modules/controllers",
             "modules/controllers/examples/direct-use",
           ]
@@ -432,6 +438,7 @@ jobs:
             "examples/customer-managed-gcs",
             "examples/customer-managed-everything",
             "examples/worker-pools",
+            "examples/infrastructure-only",
             "modules/controllers",
             "modules/controllers/examples/direct-use",
           ]
