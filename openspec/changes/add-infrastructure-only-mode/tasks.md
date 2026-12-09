@@ -47,10 +47,15 @@
       `check-checkov.sh`, `check-variable-banners.sh`,
       `check-example-parity.sh`, `markdownlint-cli2`. Not run: the 1.13.0
       floor, `check-n8n-chart.sh` (values unchanged).
-- [ ] 17. Live default-path upgrade on `examples/small` (plan only `moved`
-      blocks; byte-identical values vs `helm get values`). Needs a live GCP
-      project; not run.
-- [ ] 18. Live infrastructure-only deploy and documented teardown, including
-      the load-balancer teardown order (design decision 9). Needs a live GCP
-      project; not run.
+- [x] 17. Live default-path upgrade on `examples/small`, main `db6fe51` to this
+      branch: plan 0/0/0 with only the three `moved` notices; Helm revision,
+      pods, Secret resourceVersions, Ingress IP and values hash unchanged;
+      `n8n_helm_values` and the three CRD manifest outputs equal the live
+      objects; rollback plan empty; destroy clean.
+- [x] 18. Live infrastructure-only deploy and documented teardown: 31 resources,
+      none Kubernetes; empty plan before and after the operator install;
+      `helm get values` equals `n8n_helm_values`; pods Ready; HTTPS 200;
+      deleting the Ingress first made `terraform destroy` succeed first try
+      (design decision 9). Fixed two README steps that assumed Redis outputs
+      the example's defaults leave null.
 - [x] 19. Local commit only. No push or PR without explicit approval.

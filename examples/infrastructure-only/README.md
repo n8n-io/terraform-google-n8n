@@ -82,15 +82,16 @@ openssl rand -hex 16 | tr -d '\n' | kubectl -n "$NS" create secret generic n8n-t
 terraform output -raw n8n_database_password | kubectl -n "$NS" create secret generic \
   n8n-enterprise-db-secret --from-file=password=/dev/stdin
 
-# Memorystore AUTH string.
-terraform output -raw redis_auth_string | kubectl -n "$NS" create secret generic \
-  n8n-redis-auth-secret --from-file=password=/dev/stdin
-
-# Memorystore server CA (in-transit encryption is on by default).
-terraform output -raw redis_server_ca_pem > /tmp/redis-ca.crt
-kubectl -n "$NS" create secret generic n8n-redis-tls-secret \
-  --from-file=ca.crt=/tmp/redis-ca.crt --from-literal=tls=enable
-rm /tmp/redis-ca.crt
+# Only when redis_auth_enabled = true (this example's default is false, where
+# the output is null and `terraform output` errors):
+#   terraform output -raw redis_auth_string | kubectl -n "$NS" create secret generic \
+#     n8n-redis-auth-secret --from-file=password=/dev/stdin
+#
+# Only when redis_transit_encryption_enabled = true:
+#   terraform output -raw redis_server_ca_pem > /tmp/redis-ca.crt
+#   kubectl -n "$NS" create secret generic n8n-redis-tls-secret \
+#     --from-file=ca.crt=/tmp/redis-ca.crt --from-literal=tls=enable
+#   rm /tmp/redis-ca.crt
 
 # GCS HMAC secret for binary data.
 terraform output -raw gcs_hmac_secret | kubectl -n "$NS" create secret generic \
@@ -113,7 +114,9 @@ Each output is the exact object the module would have applied:
 terraform output -raw n8n_backendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_frontendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_managed_certificate_manifest | kubectl apply -f -
-terraform output -raw n8n_keda_trigger_authentication_manifest | kubectl apply -f -
+# Only when redis_auth_enabled or redis_transit_encryption_enabled is true;
+# otherwise the output is null and there is nothing to apply:
+# terraform output -raw n8n_keda_trigger_authentication_manifest | kubectl apply -f -
 ```
 
 ### 5. Install n8n
