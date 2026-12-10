@@ -58,6 +58,13 @@ this project adheres to the stability contract in
   the value never enters Terraform state or the Helm release. The OTLP input
   matches terraform-aws-n8n's name and shape. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#credential-bearing-env-values-move-to-secret-references).
+- CI's new `helm-render` job runs `tests/scripts/check-helm-render.sh`,
+  which renders `local.n8n_helm_values` (`n8n.tf`) with `helm template`
+  against the pinned chart: for thirteen input combinations of the module
+  itself (`tests/helm-render.tftest.hcl`) and for `examples/small` and
+  `examples/medium` as real callers. Chart 2.0's strict values schema means
+  a retired or misspelt key now fails here instead of at apply. No change
+  for callers.
 
 ### Changed
 

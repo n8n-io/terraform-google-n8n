@@ -323,6 +323,51 @@ jobs:
       - name: all example and submodule tests passed
         run: test "${{ needs.test.result }}" = "success"
 
+  helm-render:
+    name: Helm values render against the pinned chart (${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    env:
+      # Same pin as chart-render below: keeps local and CI `helm template`
+      # output identical.
+      HELM_VERSION: "v4.3.0"
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same two versions as test-root/test above: TF_VERSION, then the
+        # root required_version floor. This job's own
+        # check-helm-render.sh parses `terraform test -json`, so the floor
+        # is checked here too, not just on the plan-time suites.
+        terraform: ["1.16.6", "1.13.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+
+      - uses: azure/setup-helm@v5.0.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      # Runs tests/helm-render.tftest.hcl at the root and in examples/small
+      # and examples/medium, lifts each run's planned helm_release.n8n values
+      # out of `terraform test -json` and runs `helm template` on them. See
+      # the script's header for what it proves.
+      - name: render the module's Helm values
+        run: tests/scripts/check-helm-render.sh
+
+  # Stable name for branch protection: the per-version job name above
+  # includes the Terraform version, like test-root-gate/test-gate.
+  helm-render-gate:
+    name: Helm values render against the pinned chart
+    runs-on: ubuntu-latest
+    needs: helm-render
+    if: always()
+    steps:
+      - name: all helm-render Terraform versions passed
+        run: test "${{ needs.helm-render.result }}" = "success"
+
   chart-render:
     name: n8n chart rendering check
     runs-on: ubuntu-latest
