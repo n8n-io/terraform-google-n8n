@@ -4,11 +4,9 @@
 # helm_release.values is unknown under plan mocks because the values map reads
 # a few attributes only Google Cloud knows (the Cloud SQL private IP, the
 # Memorystore host/port/auth_string, the Workload Identity service account's
-# email, and the GCS HMAC access ID), plus the metadata of each module-managed
-# Kubernetes Secret the values map references (the kubernetes provider's
-# metadata block mixes set and
-# computed sub-fields, so the whole block shows unknown even though name is
-# set in config). This file pins those with override_resource
+# email, and the GCS HMAC access ID). The values reference Kubernetes Secrets
+# by name through local.k8s_secret_names, never through a resource's metadata,
+# so no kubernetes override is needed. This file pins those with override_resource
 # (override_during = plan), which makes helm_release.n8n's planned `values`
 # known. tests/scripts/check-helm-render.sh runs it with
 # `terraform test -verbose -json`, lifts each run's planned values out of the
@@ -82,61 +80,7 @@ mock_provider "google" {
   }
 }
 mock_provider "google-beta" {}
-mock_provider "kubernetes" {
-  # Every module-managed Secret's metadata, so the values map's
-  # existingSecret references resolve instead of leaving the whole
-  # yamlencode() string unknown.
-  override_resource {
-    target          = kubernetes_namespace.n8n
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-enterprise-secrets", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n_db
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-enterprise-db-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n_license
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-license-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n_redis
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-redis-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n_redis_tls
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-redis-tls-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.redis_auth
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-redis-auth", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret.n8n_s3
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-s3-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret_v1.n8n_ca_bundle
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-ca-bundle-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = kubernetes_secret_v1.n8n_task_runner_token
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-task-runner-token", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-}
+mock_provider "kubernetes" {}
 mock_provider "kubectl" {}
 mock_provider "helm" {}
 mock_provider "random" {}

@@ -95,8 +95,7 @@ apply, and an ordinary mocked plan leaves the values unknown (see
 own `tests/helm-render.tftest.hcl` that pins everything the values map reads
 that would otherwise be unknown, which makes the planned `values` known:
 Cloud SQL's private IP, Memorystore's host/port/auth string, the Workload
-Identity service account's email, the GCS HMAC access ID, and the metadata
-of each module-managed Secret the values map references, all via
+Identity service account's email and the GCS HMAC access ID, all via
 `override_resource`
 (`override_during = plan`). The script runs `terraform test -verbose -json`
 against every run in the file, and fails a run whose values are still
