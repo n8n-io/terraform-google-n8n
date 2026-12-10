@@ -254,7 +254,7 @@ output "cloud_armor_policy_name" {
 }
 
 output "redis_auth_string" {
-  description = "Memorystore AUTH string, for the operator-created n8n-redis-auth-secret (key password) with create_kubernetes_resources = false. Null unless create_redis_instance = true and redis_auth_enabled = true."
+  description = "Memorystore AUTH string, for the operator-created n8n-redis-auth-secret (key password) with create_kubernetes_resources = false. Null unless create_redis_instance = true and redis_auth_enabled = true. Read it after apply, as examples/infrastructure-only pipes it into the Secret: on the apply that first turns AUTH on for an existing instance, the plan carries the provider's prior empty value, so a resource that plans an argument from this output in the same apply can fail with an inconsistent final plan."
   value       = var.create_redis_instance && var.redis_auth_enabled ? google_redis_instance.n8n[0].auth_string : null
   sensitive   = true
 }

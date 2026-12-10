@@ -386,12 +386,10 @@ variable "install_keda" {
   nullable    = false
 }
 
-# This attestation is only ever consumed by its own validation block below;
-# tflint does not treat a variable's self-referential validation condition as
-# a use.
-# tflint-ignore: terraform_unused_declarations
+# This attestation is consumed by its own validation block below and by the
+# keda_attestation_ignored_without_kubernetes_resources check (checks.tf).
 variable "existing_keda_prerequisites_attestation" {
-  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise, and when create_kubernetes_resources = false (the operator owns KEDA)."
+  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise, and when create_kubernetes_resources = false (the operator owns KEDA; a plan-time warning says so when it is true)."
   type        = bool
   default     = false
   nullable    = false

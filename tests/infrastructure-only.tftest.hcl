@@ -717,6 +717,38 @@ run "operator_owned_keda_needs_no_attestation" {
   }
 }
 
+run "keda_attestation_warns_without_kubernetes_resources" {
+  command = plan
+
+  variables {
+    install_keda                            = false
+    n8n_worker_keda_enabled                 = true
+    existing_keda_prerequisites_attestation = true
+  }
+
+  # Accepted (the validation is waived in this mode), but flagged as ignored.
+  expect_failures = [check.keda_attestation_ignored_without_kubernetes_resources]
+}
+
+run "default_mode_attestation_raises_no_infra_warning" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources             = true
+    n8n_license_key                         = "test-license-key-not-real"
+    n8n_license_key_secret_ref              = null
+    install_keda                            = false
+    n8n_worker_keda_enabled                 = true
+    existing_keda_prerequisites_attestation = true
+  }
+
+  # No expect_failures: an unexpected check warning would fail this run.
+  assert {
+    condition     = length(helm_release.n8n) == 1
+    error_message = "In the default mode a true attestation with install_keda = false is the supported path and must plan with no warning."
+  }
+}
+
 run "default_mode_still_requires_the_keda_attestation" {
   command = plan
 

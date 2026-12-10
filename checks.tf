@@ -302,6 +302,19 @@ check "ingress_annotations_ignored_without_kubernetes_resources" {
   }
 }
 
+# The existing-KEDA attestation guards the module's own ScaledObject and
+# TriggerAuthentication against a missing KEDA. With
+# create_kubernetes_resources = false the operator owns KEDA and the module
+# creates neither object, so the attestation is waived (its validation in
+# variables.tf); a caller who still sets it is told it does nothing, as in
+# terraform-azurerm-n8n.
+check "keda_attestation_ignored_without_kubernetes_resources" {
+  assert {
+    condition     = var.create_kubernetes_resources || !var.existing_keda_prerequisites_attestation
+    error_message = "create_kubernetes_resources is false, but existing_keda_prerequisites_attestation is true. The module installs no KEDA and creates no TriggerAuthentication in that mode, so the attestation is ignored: the cluster operator owns KEDA. Clear the input."
+  }
+}
+
 # The chart only renders autoscaling.keda.sh/paused-replicas while the
 # ScaledObject is paused (templates/_helpers.tpl, n8n.kedaAnnotations), so a
 # held count without n8n_worker_keda_pause = true is silently inert. Same
