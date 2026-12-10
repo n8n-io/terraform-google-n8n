@@ -31,7 +31,7 @@
 #   TERRAFORM_DIR=examples/small ./tests/scripts/smoke-test.sh
 #
 #   # Override any value by setting it in .env (next to terraform.tfstate,
-#   # i.e. the directory you run from, or next to this script):
+#   # i.e. TERRAFORM_DIR or the directory you run from, or next to this script):
 #   cp tests/scripts/.env.example tests/scripts/.env
 #   # edit .env, then run the script.
 #
@@ -40,15 +40,16 @@
 set -euo pipefail
 
 # ── Load .env ─────────────────────────────────────────────────────────────────
-# Look for .env in (1) the current working directory (TERRAFORM_DIR), then (2)
-# the script's own directory, and load only the first one found. The
-# deployment-specific file wins, so secrets kept next to one example's
-# Terraform files (e.g. its N8N_API_KEY) are not shadowed by a shared
-# tests/scripts/.env left over from another deployment.
+# Look for .env in (1) the Terraform directory (TERRAFORM_DIR when set,
+# otherwise the current working directory), then (2) the script's own
+# directory, and load only the first one found. The deployment-specific file
+# wins, so secrets kept next to one example's Terraform files (e.g. its
+# N8N_API_KEY) are not shadowed by a shared tests/scripts/.env left over from
+# another deployment.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-for _env_candidate in "$(pwd)/.env" "$SCRIPT_DIR/.env"; do
+for _env_candidate in "${TERRAFORM_DIR:-$(pwd)}/.env" "$SCRIPT_DIR/.env"; do
   if [[ -f "$_env_candidate" ]]; then
     # shellcheck disable=SC1090
     set -a; source "$_env_candidate"; set +a

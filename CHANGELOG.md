@@ -250,9 +250,9 @@ this project adheres to the stability contract in
 
 ### Fixed
 
-- `tests/scripts/smoke-test.sh` now loads the `.env` in the directory you
-  run it from before the one next to the script (it loads only the first it
-  finds). A `tests/scripts/.env` left over from another deployment no longer
+- `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
+  directory (`TERRAFORM_DIR`, or the directory you run it from) before the
+  one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer
   shadows the example's own `N8N_API_KEY`.
 - `taskRunners.broker.listenAddress` and `taskRunners.nativePythonRunner`
   (both retired by chart 2.0's `values.schema.json`) are no longer sent to

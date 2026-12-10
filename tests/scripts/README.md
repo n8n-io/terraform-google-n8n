@@ -285,7 +285,7 @@ Set it before running the script:
 N8N_API_KEY=your-key-here ../../tests/scripts/smoke-test.sh
 ```
 
-Or persist it in a `.env` file. The script looks for `.env` in the current working directory (the example you run it from) first, then next to itself, and loads only the first one it finds. A `.env` in the example directory therefore wins over a shared `tests/scripts/.env`:
+Or persist it in a `.env` file. The script looks for `.env` in the Terraform directory first (`TERRAFORM_DIR` when set, otherwise the directory you run it from), then next to itself, and loads only the first one it finds. A `.env` in the example directory therefore wins over a shared `tests/scripts/.env`:
 
 ```bash
 cp ../../tests/scripts/.env.example ../../tests/scripts/.env
