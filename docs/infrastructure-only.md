@@ -80,7 +80,10 @@ own inputs. The module does not grant cluster access to an operator identity
 
 `n8n_helm_values` carries the same two plan-time checks as the release it
 replaces (a chart that renders `queueMode.workerGroups` for `n8n_worker_pools`;
-an n8n 3.x image for chart 2.x), so a bad combination still fails the plan.
+an n8n 3.x image for chart 2.x), so a bad combination still fails the plan. The
+image check reads only full `MAJOR.MINOR.PATCH` tags: an unversioned tag
+(`stable`, `2`, `2.47`) or a null tag on a custom chart repository passes
+without a version check, so pin a full n8n 3.x version.
 
 ## Controllers and cluster access
 
