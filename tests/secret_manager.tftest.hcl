@@ -106,7 +106,7 @@ run "external_secrets_update_interval_set_with_master_on_plans_cleanly" {
   }
 
   assert {
-    condition     = helm_release.n8n.namespace == "n8n"
+    condition     = one(helm_release.n8n).namespace == "n8n"
     error_message = "Master switch on with an update interval set must still plan cleanly (no check warning)."
   }
 }

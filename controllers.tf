@@ -18,13 +18,13 @@
 module "controllers" {
   source = "./modules/controllers"
 
-  install_keda          = var.install_keda
+  install_keda          = var.install_keda && var.create_kubernetes_resources
   keda_chart_repository = var.keda_chart_repository
   keda_chart_version    = var.keda_chart_version
   keda_namespace        = "keda"
   keda_helm_timeout     = 300
 
-  create_pd_balanced_storage_class = var.create_pd_balanced_storage_class
+  create_pd_balanced_storage_class = var.create_pd_balanced_storage_class && var.create_kubernetes_resources
   pd_balanced_storage_class_name   = "n8n-pd-balanced"
   common_labels                    = local.gcp_labels
   pd_disk_labels                   = local.google_partner_attribution_labels

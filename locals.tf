@@ -298,7 +298,7 @@ locals {
 
   manage_db_secret = var.create_postgres_instance ? !var.postgres_password_write_only : (var.n8n_database_password_secret_ref == null)
 
-  effective_db_password_secret_name = local.manage_db_secret ? kubernetes_secret.n8n_db[0].metadata[0].name : var.n8n_database_password_secret_ref.name
+  effective_db_password_secret_name = local.manage_db_secret ? local.k8s_secret_names.db : var.n8n_database_password_secret_ref.name
   effective_db_password_secret_key  = local.manage_db_secret ? "password" : var.n8n_database_password_secret_ref.key
 
   # ── PostgreSQL TLS server-certificate verification (opt-in) ────────────────
@@ -370,18 +370,39 @@ locals {
   # Namespace: the name is the same whether the module creates it or not.
   effective_namespace = var.n8n_kube_namespace
 
+  # Names of the Kubernetes Secrets the module owns (create_kubernetes_resources
+  # = true) or, with create_kubernetes_resources = false, expects the operator
+  # to create. One map so the resources, the Helm values, KEDA's
+  # TriggerAuthentication and the documentation cannot drift: the values
+  # reference these names whether or not a resource exists, so they must not be
+  # read from a resource attribute.
+  k8s_secret_names = {
+    core              = "n8n-enterprise-secrets"
+    license           = "n8n-license-secret"
+    db                = "n8n-enterprise-db-secret"
+    redis             = "n8n-redis-secret"
+    redis_auth        = "n8n-redis-auth-secret"
+    redis_username    = "n8n-redis-username-secret"
+    redis_tls         = "n8n-redis-tls-secret"
+    ca_bundle         = "n8n-ca-bundle-secret"
+    s3                = "n8n-s3-secret"
+    task_runner_token = "n8n-task-runner-token"
+  }
+
   # Core Secret (D7): mirrors the PostgreSQL/Redis password-source pattern.
   # manage_core_secret decides whether n8n.tf's kubernetes_secret.n8n (and the
   # encryption key it wraps) is created at all, or whether n8n reads the
   # caller's existing core Secret directly via secretRefs.existingSecret.
   manage_core_secret         = var.existing_n8n_core_secret_name == null
-  effective_core_secret_name = local.manage_core_secret ? kubernetes_secret.n8n[0].metadata[0].name : var.existing_n8n_core_secret_name
+  effective_core_secret_name = local.manage_core_secret ? local.k8s_secret_names.core : var.existing_n8n_core_secret_name
 
   # effective_encryption_key: the direct var.n8n_encryption_key when supplied,
   # else the generated random_id (n8n.tf only creates that resource when
   # manage_core_secret is true and no direct key was supplied), else null for
-  # an unread external core Secret.
-  effective_encryption_key = local.manage_core_secret ? coalesce(var.n8n_encryption_key, try(random_id.n8n_encryption_key[0].hex, null)) : null
+  # an unread external core Secret, and always null with
+  # create_kubernetes_resources = false (the operator owns the core Secret and
+  # the module generates no key).
+  effective_encryption_key = local.manage_core_secret && var.create_kubernetes_resources ? coalesce(var.n8n_encryption_key, try(random_id.n8n_encryption_key[0].hex, null)) : null
 
   # License (D7 continued): a direct n8n_license_key wraps into a dedicated
   # module-managed Secret (n8n.tf's kubernetes_secret.n8n_license) instead of
@@ -393,12 +414,17 @@ locals {
   # on that path and local.n8n_license_values omits existingSecret entirely
   # (see local.n8n_license_cert_env for the N8N_LICENSE_CERT entry it emits
   # instead). All three sources remain mutually exclusive (variables.tf's
-  # validation), so exactly one of these branches is ever active.
+  # validation), so at most one of these branches is ever active. With
+  # create_kubernetes_resources = false none may be set (as in
+  # terraform-aws-n8n and terraform-azurerm-n8n): the values then name the
+  # built-in license Secret, which the operator creates, the same name and key
+  # kubernetes_secret.n8n_license uses on the direct-key path.
   manage_license_secret = var.n8n_license_key != null
   n8n_license_uses_cert = var.n8n_license_cert_secret_ref != null
+  n8n_license_uses_ref  = var.n8n_license_key_secret_ref != null
 
-  effective_license_secret_name = local.manage_license_secret ? kubernetes_secret.n8n_license[0].metadata[0].name : (local.n8n_license_uses_cert ? null : var.n8n_license_key_secret_ref.name)
-  effective_license_secret_key  = local.manage_license_secret ? "license-key" : (local.n8n_license_uses_cert ? null : var.n8n_license_key_secret_ref.key)
+  effective_license_secret_name = local.n8n_license_uses_cert ? null : (local.n8n_license_uses_ref ? var.n8n_license_key_secret_ref.name : local.k8s_secret_names.license)
+  effective_license_secret_key  = local.n8n_license_uses_cert ? null : (local.n8n_license_uses_ref ? var.n8n_license_key_secret_ref.key : "license-key")
 
   # The chart's license values (helm_release.n8n, n8n.tf). Kept as a named
   # local so its shape is assertable under the mock provider, where
@@ -497,10 +523,10 @@ locals {
   manage_redis_secret = !var.create_redis_instance && var.redis_password != null
 
   effective_redis_password_secret_name = var.create_redis_instance ? (
-    var.redis_auth_enabled ? kubernetes_secret.redis_auth[0].metadata[0].name : null
+    var.redis_auth_enabled ? local.k8s_secret_names.redis_auth : null
     ) : (
     var.redis_password_secret_ref != null ? var.redis_password_secret_ref.name : (
-      local.manage_redis_secret ? kubernetes_secret.n8n_redis[0].metadata[0].name : null
+      local.manage_redis_secret ? local.k8s_secret_names.redis : null
     )
   )
   effective_redis_password_secret_key = var.create_redis_instance ? (
@@ -861,7 +887,7 @@ locals {
   n8n_ca_bundle_volume = local.n8n_extra_ca_enabled ? {
     name = "ca-bundle"
     secret = {
-      secretName = "n8n-ca-bundle-secret"
+      secretName = local.k8s_secret_names.ca_bundle
       items = [{
         key  = "ca.crt"
         path = "ca.crt"

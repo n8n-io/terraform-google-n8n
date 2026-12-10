@@ -170,6 +170,9 @@ check "postgres_kms_ignored_when_external" {
 # or an existing (customer-managed) core Secret already provides that
 # continuity and needs no warning; this only proves a continuity path was
 # supplied, not that the key actually matches the restored/cloned database.
+# With create_kubernetes_resources = false the module generates no key and
+# rejects n8n_encryption_key; the operator creates the core Secret, so the
+# message tells them to put the original key in it instead.
 check "postgres_restore_without_encryption_key_continuity" {
   assert {
     condition = (
@@ -177,7 +180,7 @@ check "postgres_restore_without_encryption_key_continuity" {
       var.n8n_encryption_key != null ||
       (var.postgres_clone_source_instance_name == null && var.postgres_restore_backup_run_id == null)
     )
-    error_message = "A restore or clone source is set for the module-managed Cloud SQL instance, but this module would generate a new random n8n encryption key rather than accepting an existing one. Any n8n credentials already encrypted in the restored/cloned database will be unreadable with the new key unless you supply the original deployment's key via n8n_encryption_key or existing_n8n_core_secret_name before starting n8n."
+    error_message = var.create_kubernetes_resources ? "A restore or clone source is set for the module-managed Cloud SQL instance, but this module would generate a new random n8n encryption key rather than accepting an existing one. Any n8n credentials already encrypted in the restored/cloned database will be unreadable with the new key unless you supply the original deployment's key via n8n_encryption_key or existing_n8n_core_secret_name before starting n8n." : "A restore or clone source is set for the module-managed Cloud SQL instance, and with create_kubernetes_resources = false you create the n8n-enterprise-secrets core Secret yourself. Put the original deployment's N8N_ENCRYPTION_KEY in it, not a newly generated key, before starting n8n, or every n8n credential in the restored/cloned database is unreadable. Set existing_n8n_core_secret_name to the core Secret's name to acknowledge this and clear the warning."
   }
 }
 
@@ -284,6 +287,31 @@ check "ingress_annotations_ignored_when_existing" {
   assert {
     condition     = var.create_ingress || length(var.ingress_annotations) == 0
     error_message = "create_ingress is false, but ingress_annotations is set. These annotations only apply to the module-managed Ingress; they are ignored when the caller owns ingress out of band."
+  }
+}
+
+# Same situation with create_kubernetes_resources = false: create_ingress keeps
+# the static IP, DNS and certificate material, but the Ingress object is the
+# operator's, so the annotations land nowhere. Only fires while create_ingress
+# is true, so ingress_annotations_ignored_when_existing above stays the single
+# warning on the create_ingress = false path.
+check "ingress_annotations_ignored_without_kubernetes_resources" {
+  assert {
+    condition     = var.create_kubernetes_resources || !var.create_ingress || length(var.ingress_annotations) == 0
+    error_message = "create_kubernetes_resources is false, but ingress_annotations is set. The module creates no Kubernetes Ingress in that mode, so the annotations are ignored. Put them on the Ingress you create (docs/infrastructure-only.md), or clear the input."
+  }
+}
+
+# The existing-KEDA attestation guards the module's own ScaledObject and
+# TriggerAuthentication against a missing KEDA. With
+# create_kubernetes_resources = false the operator owns KEDA and the module
+# creates neither object, so the attestation is waived (its validation in
+# variables.tf); a caller who still sets it is told it does nothing, as in
+# terraform-azurerm-n8n.
+check "keda_attestation_ignored_without_kubernetes_resources" {
+  assert {
+    condition     = var.create_kubernetes_resources || !var.existing_keda_prerequisites_attestation
+    error_message = "create_kubernetes_resources is false, but existing_keda_prerequisites_attestation is true. The module installs no KEDA and creates no TriggerAuthentication in that mode, so the attestation is ignored: the cluster operator owns KEDA. Clear the input."
   }
 }
 

@@ -15,7 +15,7 @@
 
 resource "kubernetes_deployment_v1" "redis_exporter" {
   #checkov:skip=CKV_K8S_11:Deliberate: memory is capped (below) but CPU is not, so a CFS-throttled exporter never reports late during exactly the incident it exists to surface, and one pod without a CPU limit cannot starve a node.
-  count = var.redis_exporter_enabled ? 1 : 0
+  count = var.redis_exporter_enabled && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = "redis-exporter"
@@ -69,7 +69,7 @@ resource "kubernetes_deployment_v1" "redis_exporter" {
           content {
             name = "redis-ca"
             secret {
-              secret_name = kubernetes_secret.n8n_redis_tls[0].metadata[0].name
+              secret_name = local.k8s_secret_names.redis_tls
               items {
                 key  = "ca.crt"
                 path = "ca.crt"
@@ -223,12 +223,19 @@ resource "kubernetes_deployment_v1" "redis_exporter" {
   # Matches every other namespaced n8n resource in n8n.tf/keda.tf: an edge to
   # kubernetes_namespace.n8n on the create_namespace = true path (which itself
   # depends on google_container_node_pool.n8n), and none when the caller owns
-  # the namespace.
-  depends_on = [kubernetes_namespace.n8n]
+  # the namespace. The Secrets it mounts or reads are listed explicitly: their
+  # names come from local.k8s_secret_names, not from the resources, so there
+  # is no implicit edge (each is an empty list when the module does not own it).
+  depends_on = [
+    kubernetes_namespace.n8n,
+    kubernetes_secret.n8n_redis_tls,
+    kubernetes_secret.redis_auth,
+    kubernetes_secret.n8n_redis,
+  ]
 }
 
 resource "kubernetes_service_v1" "redis_exporter" {
-  count = var.redis_exporter_enabled ? 1 : 0
+  count = var.redis_exporter_enabled && var.create_kubernetes_resources ? 1 : 0
 
   metadata {
     name      = "redis-exporter"

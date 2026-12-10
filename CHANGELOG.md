@@ -9,6 +9,47 @@ this project adheres to the stability contract in
 
 ### Added
 
+- `create_kubernetes_resources` (bool, default `true`): infrastructure-only
+  mode. Set to `false` and Terraform provisions Google Cloud resources only
+  and never calls the Kubernetes API, so no `kubernetes`, `helm` or `kubectl`
+  provider needs configuring; you install KEDA and n8n with your own tooling
+  (Helm, Argo CD, Flux). The Helm values move verbatim into one local read by
+  the release and by the new sensitive output `n8n_helm_values`, next to
+  `n8n_chart_repository` and `n8n_chart_version`; the release's two plan-time
+  preconditions (worker-pool chart support, n8n 3.x image) are mirrored on
+  `n8n_helm_values`, so they still apply with no release. The mode overrides
+  `install_keda` (waiving `existing_keda_prerequisites_attestation`),
+  `create_pd_balanced_storage_class`, `create_namespace`, the
+  webhook HPA and PodDisruptionBudget toggles, `redis_exporter_enabled` and
+  every Secret-creating toggle, silently. The static IP, Cloud DNS records,
+  certificate material and Cloud Armor policy stay module-managed and keep
+  following `create_ingress` (as on Azure; unlike AWS). In the mode the
+  operator owns every Secret the values reference, and the module rejects (hard
+  validation) a literal `n8n_license_key`, `n8n_encryption_key`,
+  `redis_password`, `n8n_database_password` and `gcs_hmac_secret`, since
+  nothing would read them back out of Terraform state (the last three only on
+  their external paths). No license input is required in the mode: with
+  neither `n8n_license_key_secret_ref` nor `n8n_license_cert_secret_ref` set,
+  the values name the operator-created `n8n-license-secret` (key
+  `license-key`), as in the AWS and Azure modules. Plan-time warnings flag
+  `ingress_annotations` and `existing_keda_prerequisites_attestation` as
+  ignored in the mode, and the Cloud SQL restore/clone warning tells you to
+  put the original encryption key in the core Secret you create. New outputs:
+  `n8n_backendconfig_manifest`, `n8n_frontendconfig_manifest`,
+  `n8n_managed_certificate_manifest` and
+  `n8n_keda_trigger_authentication_manifest` (the exact objects the module
+  applies), `n8n_secret_names`, `n8n_service_account_name`, `static_ip_name`,
+  `ssl_certificate_name`, `cloud_armor_policy_name`, `redis_auth_string`,
+  `redis_server_ca_pem` and `n8n_ca_bundle_pem`. New
+  `examples/infrastructure-only` and
+  [`docs/infrastructure-only.md`](./docs/infrastructure-only.md). Ports
+  terraform-aws-n8n#217 and terraform-azurerm-n8n#102.
+  **Upgrade note:** `helm_release.n8n`, `random_password.task_runner_token`
+  and `kubernetes_secret_v1.n8n_task_runner_token` gain a `count`, so their
+  addresses become `[0]`; `moved` blocks in `refactoring.tf` cover all three
+  and an existing deployment plans no change. Do not set
+  `create_kubernetes_resources = false` on a running deployment: Terraform
+  would uninstall n8n and delete the namespace and the Secrets it created.
 - `n8n_helm_atomic` (bool, default `false`): sets `atomic` on the n8n Helm
   release; `cleanup_on_fail` is always `false`. Before this input the
   release was always `atomic = true, cleanup_on_fail = true`. An automatic
@@ -209,6 +250,10 @@ this project adheres to the stability contract in
 
 ### Fixed
 
+- `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
+  directory (`TERRAFORM_DIR`, or the directory you run it from) before the
+  one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer
+  shadows the example's own `N8N_API_KEY`.
 - `taskRunners.broker.listenAddress` and `taskRunners.nativePythonRunner`
   (both retired by chart 2.0's `values.schema.json`) are no longer sent to
   the chart; the module's rendered values now actually

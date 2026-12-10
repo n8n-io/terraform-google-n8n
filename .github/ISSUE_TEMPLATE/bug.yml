@@ -56,6 +56,7 @@ body:
         - "examples/customer-managed-gcs"
         - "examples/customer-managed-everything"
         - "examples/worker-pools"
+        - "examples/infrastructure-only"
         - "None, direct module usage from my own root module"
         - "Not sure / not applicable"
     validations:

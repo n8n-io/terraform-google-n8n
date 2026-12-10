@@ -34,7 +34,7 @@ locals {
   # n8n-s3-secret from the created key's secret (managed) or the supplied raw
   # secret (BYO with a plaintext gcs_hmac_secret).
   manage_s3_secret = var.gcs_hmac_secret_name == ""
-  s3_secret_name   = local.manage_s3_secret ? kubernetes_secret.n8n_s3[0].metadata[0].name : var.gcs_hmac_secret_name
+  s3_secret_name   = local.manage_s3_secret ? local.k8s_secret_names.s3 : var.gcs_hmac_secret_name
   s3_secret_value  = local.manage_hmac_key ? try(google_storage_hmac_key.n8n[0].secret, null) : var.gcs_hmac_secret
 }
 

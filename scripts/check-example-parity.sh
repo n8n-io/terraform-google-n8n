@@ -26,7 +26,7 @@ EXAMPLES_DIR="examples"
 REQUIRE_PRODUCTION_CONSIDERATIONS=(
   small medium large cloudflare godaddy split-ingress
   customer-managed-cluster customer-managed-redis customer-managed-gcs
-  worker-pools
+  worker-pools infrastructure-only
 )
 
 variable_names() {
@@ -60,6 +60,11 @@ missing_ok() {
     customer-managed-gcs) echo "gcs_location n8n_image_tag manage_sa_key_org_policy gcs_force_destroy n8n_license_cert_secret_ref" ;;
     customer-managed-everything) echo "gcs_location n8n_image_tag cloud_dns_zone_name n8n_main_hpa_min_replicas manage_sa_key_org_policy postgres_backup_retained_backups postgres_transaction_log_retention_days gke_deletion_protection postgres_deletion_protection gcs_force_destroy n8n_license_cert_secret_ref" ;;
     worker-pools) echo "n8n_license_cert_secret_ref" ;;
+    # Takes the license through a Secret the operator creates (the module's
+    # fixed name by default, or n8n_license_key_secret_ref): a literal key is
+    # rejected when the module creates no Kubernetes Secret, and the offline
+    # certificate reference is shown in examples/small only.
+    infrastructure-only) echo "n8n_license_key n8n_license_cert_secret_ref" ;;
     *) echo "" ;;
   esac
 }
@@ -79,6 +84,7 @@ extra_ok() {
     # EARLY ALPHA worker-pools surface (chart pin/attestation, default-worker
     # KEDA bounds) the example exists to demonstrate.
     worker-pools) echo "gke_node_max_per_zone n8n_chart_version n8n_chart_repository n8n_worker_pools_chart_verified n8n_worker_keda_min_replicas n8n_worker_keda_max_replicas" ;;
+    infrastructure-only) echo "n8n_license_key_secret_ref" ;;
     *) echo "" ;;
   esac
 }

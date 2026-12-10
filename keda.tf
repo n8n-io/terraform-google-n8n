@@ -27,7 +27,7 @@
 # succeeds: if that update fails, a retry still creates the gate and keeps the
 # Secret unknown, instead of finding a gate that already reads true.
 resource "terraform_data" "redis_auth_gate" {
-  count = var.create_redis_instance && var.redis_auth_enabled ? 1 : 0
+  count = var.create_kubernetes_resources && var.create_redis_instance && var.redis_auth_enabled ? 1 : 0
 
   input = true
 
@@ -35,10 +35,10 @@ resource "terraform_data" "redis_auth_gate" {
 }
 
 resource "kubernetes_secret" "redis_auth" {
-  count = var.create_redis_instance && var.redis_auth_enabled ? 1 : 0
+  count = var.create_kubernetes_resources && var.create_redis_instance && var.redis_auth_enabled ? 1 : 0
 
   metadata {
-    name      = "n8n-redis-auth-secret"
+    name      = local.k8s_secret_names.redis_auth
     namespace = local.effective_namespace
   }
 
@@ -49,10 +49,12 @@ resource "kubernetes_secret" "redis_auth" {
   depends_on = [kubernetes_namespace.n8n]
 }
 
-resource "kubectl_manifest" "redis_trigger_auth" {
-  count = var.n8n_worker_keda_enabled && local.manage_redis_trigger_auth ? 1 : 0
-
-  yaml_body = yamlencode({
+locals {
+  # The TriggerAuthentication body, shared by the kubectl_manifest below and
+  # the n8n_keda_trigger_authentication_manifest output (create_kubernetes_
+  # resources = false: the operator applies it). Secret names come from
+  # local.k8s_secret_names, not from resources, so it renders without them.
+  keda_trigger_authentication_yaml = yamlencode({
     apiVersion = "keda.sh/v1alpha1"
     kind       = "TriggerAuthentication"
     metadata = {
@@ -68,24 +70,30 @@ resource "kubectl_manifest" "redis_trigger_auth" {
         }] : [],
         local.manage_redis_username_secret ? [{
           parameter = "username"
-          name      = kubernetes_secret.n8n_redis_username[0].metadata[0].name
+          name      = local.k8s_secret_names.redis_username
           key       = "username"
         }] : [],
         local.manage_redis_tls_ca ? [
           {
             parameter = "tls"
-            name      = kubernetes_secret.n8n_redis_tls[0].metadata[0].name
+            name      = local.k8s_secret_names.redis_tls
             key       = "tls"
           },
           {
             parameter = "ca"
-            name      = kubernetes_secret.n8n_redis_tls[0].metadata[0].name
+            name      = local.k8s_secret_names.redis_tls
             key       = "ca.crt"
           },
         ] : []
       )
     }
   })
+}
+
+resource "kubectl_manifest" "redis_trigger_auth" {
+  count = var.create_kubernetes_resources && var.n8n_worker_keda_enabled && local.manage_redis_trigger_auth ? 1 : 0
+
+  yaml_body = local.keda_trigger_authentication_yaml
 
   depends_on = [
     module.controllers,

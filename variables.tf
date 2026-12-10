@@ -109,7 +109,7 @@ variable "n8n_webhook_url" {
 }
 
 variable "n8n_license_key" {
-  description = "n8n Enterprise license activation key. Get one at https://n8n.io/pricing. Leave null when n8n_license_key_secret_ref selects a caller-managed Kubernetes Secret holding the key instead, or when n8n_license_cert_secret_ref selects a caller-managed Secret holding an offline N8N_LICENSE_CERT certificate for air-gapped or egress-restricted clusters that cannot reach n8n's license server - exactly one of the three must be set."
+  description = "n8n Enterprise license activation key. Get one at https://n8n.io/pricing. Leave null when n8n_license_key_secret_ref selects a caller-managed Kubernetes Secret holding the key instead, or when n8n_license_cert_secret_ref selects a caller-managed Secret holding an offline N8N_LICENSE_CERT certificate for air-gapped or egress-restricted clusters that cannot reach n8n's license server - exactly one of the three must be set. Must be null when create_kubernetes_resources = false (see n8n_license_key_secret_ref for the rule in that mode)."
   type        = string
   default     = null
   sensitive   = true
@@ -122,18 +122,30 @@ variable "n8n_license_key" {
 # n8n_database_password_secret_ref (two variables validating each other
 # cycles Terraform's validation graph).
 variable "n8n_license_key_secret_ref" {
-  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding the n8n Enterprise license activation key, instead of passing the value directly through n8n_license_key. key defaults to \"license-key\" when omitted. The module never reads the referenced Secret's value; it only passes the reference through to the n8n Helm chart's license.existingSecret. Mutually exclusive with n8n_license_key and n8n_license_cert_secret_ref - exactly one of the three is required, independent of existing_n8n_core_secret_name (see existing_n8n_core_secret_name)."
+  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding the n8n Enterprise license activation key, instead of passing the value directly through n8n_license_key. key defaults to \"license-key\" when omitted. The module never reads the referenced Secret's value; it only passes the reference through to the n8n Helm chart's license.existingSecret. Mutually exclusive with n8n_license_key and n8n_license_cert_secret_ref - exactly one of the three is required, independent of existing_n8n_core_secret_name (see existing_n8n_core_secret_name). With create_kubernetes_resources = false the rule differs: n8n_license_key is rejected, and zero or one of the two references may be set. With neither reference, the Helm values name the Secret n8n-license-secret with the key license-key, which the operator must still create."
   type = object({
     name = string
     key  = optional(string, "license-key")
   })
   default = null
 
+  # With create_kubernetes_resources = false the rule relaxes, as in
+  # terraform-aws-n8n and terraform-azurerm-n8n: no input is needed, because
+  # with neither reference set the Helm values name the fixed
+  # n8n-license-secret for the operator to create. The literal n8n_license_key
+  # is rejected there by create_kubernetes_resources' own validation, so only
+  # the two references are counted.
   validation {
-    condition = length([
-      for v in [var.n8n_license_key, var.n8n_license_key_secret_ref, var.n8n_license_cert_secret_ref] : v if v != null
-    ]) == 1
-    error_message = "Set exactly one of n8n_license_key, n8n_license_key_secret_ref, or n8n_license_cert_secret_ref."
+    condition = var.create_kubernetes_resources ? (
+      length([
+        for v in [var.n8n_license_key, var.n8n_license_key_secret_ref, var.n8n_license_cert_secret_ref] : v if v != null
+      ]) == 1
+      ) : (
+      length([
+        for v in [var.n8n_license_key_secret_ref, var.n8n_license_cert_secret_ref] : v if v != null
+      ]) <= 1
+    )
+    error_message = "Set exactly one of n8n_license_key, n8n_license_key_secret_ref, or n8n_license_cert_secret_ref. When create_kubernetes_resources = false, set at most one of n8n_license_key_secret_ref and n8n_license_cert_secret_ref instead (neither: the operator creates the Secret n8n-license-secret with the key license-key)."
   }
 }
 
@@ -147,7 +159,7 @@ variable "n8n_license_key_secret_ref" {
 # N8N_MULTI_MAIN_SETUP_ENABLED on license.enabled, not on which credential
 # backs it; turning it off would silently break multi-main leader election.
 variable "n8n_license_cert_secret_ref" {
-  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding a base64-encoded n8n Enterprise offline license certificate (N8N_LICENSE_CERT), for air-gapped or egress-restricted clusters that cannot reach n8n's license server to activate n8n_license_key. key defaults to \"cert\" when omitted. The module never reads the referenced Secret's value; it only renders the name and key into the shared config.extraEnv list as a secretKeyRef, never into the chart's license.existingSecret block. Mutually exclusive with n8n_license_key and n8n_license_key_secret_ref - exactly one of the three is required. While this is set, n8n_extra_env, n8n_worker_extra_env, and n8n_worker_pools extra_env reject N8N_LICENSE_CERT; while it is null, they accept it as before."
+  description = "Reference to an existing Kubernetes Secret (in the n8n namespace) holding a base64-encoded n8n Enterprise offline license certificate (N8N_LICENSE_CERT), for air-gapped or egress-restricted clusters that cannot reach n8n's license server to activate n8n_license_key. key defaults to \"cert\" when omitted. The module never reads the referenced Secret's value; it only renders the name and key into the shared config.extraEnv list as a secretKeyRef, never into the chart's license.existingSecret block. Mutually exclusive with n8n_license_key and n8n_license_key_secret_ref - exactly one of the three is required, or at most one of the two references when create_kubernetes_resources = false. While this is set, n8n_extra_env, n8n_worker_extra_env, and n8n_worker_pools extra_env reject N8N_LICENSE_CERT; while it is null, they accept it as before."
   type = object({
     name = string
     key  = optional(string, "cert")
@@ -227,6 +239,38 @@ variable "create_namespace" {
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "create_kubernetes_resources" {
+  description = "When true (the default), the module creates everything inside the cluster as well as the Google Cloud resources: KEDA, the pd-balanced StorageClass, the namespace, Secrets and ServiceAccount, the n8n Helm release, the webhook HPA and PodDisruptionBudgets, the Ingress and its BackendConfig/FrontendConfig/ManagedCertificate, and the Redis exporter. Set to false for infrastructure-only mode: Terraform provisions Google Cloud resources only and makes no call to the Kubernetes API, so no kubernetes, helm or kubectl provider needs to be configured, and a cluster operator installs the controllers and n8n with their own tooling (Helm, Argo CD, Flux) from the n8n_helm_values, n8n_chart_repository and n8n_chart_version outputs and the *_manifest outputs. In that mode this input silently overrides install_keda, create_pd_balanced_storage_class, create_namespace, n8n_webhook_hpa_enabled, n8n_webhook_pdb_enabled, n8n_worker_pdb_enabled, redis_exporter_enabled and every toggle that creates a Kubernetes Secret (Terraform cannot tell a default true from an explicit one, so there is no warning); the operator owns every Secret the Helm values reference (see docs/infrastructure-only.md) and the module generates no encryption key or task-runner token. create_ingress is not overridden: the static IP, Cloud DNS records, the pre-shared certificate for tls_mode = custom or self_signed, and the module-created Cloud Armor policy (ingress_source_cidrs; an existing_cloud_armor_policy_name stays yours) stay module-managed, while the Ingress object, its BackendConfig/FrontendConfig, the ManagedCertificate (tls_mode = google_managed) and the TLS Secret (tls_mode = secret) become the operator's. A literal n8n_license_key or n8n_encryption_key is rejected in that mode (on the default path they populate module-created Secrets), and so is a literal redis_password (external Redis, create_redis_instance = false), n8n_database_password (external database, create_postgres_instance = false) or gcs_hmac_secret (bring-your-own HMAC key, gcs_hmac_service_account_email set), because nothing would read them back out of Terraform state; use the matching *_secret_ref / *_secret_name inputs. Those last three are ignored, not rejected, on the module-managed paths. No license input is required in that mode: with neither n8n_license_key_secret_ref nor n8n_license_cert_secret_ref set, the Helm values name the operator-created Secret n8n-license-secret (key license-key), as in terraform-aws-n8n and terraform-azurerm-n8n. Intended for new deployments: setting this to false on a running deployment makes Terraform uninstall n8n and delete the namespace and the Secrets it created, and there is no migration path."
+  type        = bool
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.n8n_license_key == null
+    error_message = "n8n_license_key must be null when create_kubernetes_resources = false: the module creates no Kubernetes Secret to hold it, so a literal key would only be written to Terraform state. Create the Secret n8n-license-secret with the key license-key yourself, or name your own Secret with n8n_license_key_secret_ref or n8n_license_cert_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.n8n_encryption_key == null
+    error_message = "n8n_encryption_key must be null when create_kubernetes_resources = false: the module creates no core Secret, so a literal key would be dropped (nothing reads it) and you could end up creating the Secret with a different key. Create the n8n-enterprise-secrets Secret yourself with the key you generate and keep stable, or point existing_n8n_core_secret_name at one."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.create_redis_instance || var.redis_password == null
+    error_message = "redis_password must be null when create_kubernetes_resources = false and Redis is external (create_redis_instance = false): the module creates no Kubernetes Secret to hold it. Use redis_password_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.create_postgres_instance || var.n8n_database_password == null
+    error_message = "n8n_database_password must be null when create_kubernetes_resources = false and the database is external (create_postgres_instance = false): the module creates no Kubernetes Secret to hold it. Use n8n_database_password_secret_ref."
+  }
+
+  validation {
+    condition     = var.create_kubernetes_resources || var.gcs_hmac_service_account_email == "" || var.gcs_hmac_secret == ""
+    error_message = "gcs_hmac_secret must be empty when create_kubernetes_resources = false and the HMAC key is bring-your-own (gcs_hmac_service_account_email set): the module creates no Kubernetes Secret to hold it. Use gcs_hmac_secret_name."
+  }
 }
 
 # ── Existing core Secret (n8n_kube_namespace) ─────────────────────────────────
@@ -336,24 +380,22 @@ variable "keda_chart_version" {
 # modules/controllers/variables.tf for the submodule's own contract.
 
 variable "install_keda" {
-  description = "When true (the default), the module installs and manages the KEDA Helm release via modules/controllers before creating n8n worker ScaledObjects. Set to false to use an existing KEDA installation; existing_keda_prerequisites_attestation must then be true whenever n8n_worker_keda_enabled = true."
+  description = "When true (the default), the module installs and manages the KEDA Helm release via modules/controllers before creating n8n worker ScaledObjects. Set to false to use an existing KEDA installation; existing_keda_prerequisites_attestation must then be true whenever n8n_worker_keda_enabled = true. Overridden to false (and the attestation waived) when create_kubernetes_resources = false: the operator owns KEDA by construction."
   type        = bool
   default     = true
   nullable    = false
 }
 
-# This attestation is only ever consumed by its own validation block below;
-# tflint does not treat a variable's self-referential validation condition as
-# a use.
-# tflint-ignore: terraform_unused_declarations
+# This attestation is consumed by its own validation block below and by the
+# keda_attestation_ignored_without_kubernetes_resources check (checks.tf).
 variable "existing_keda_prerequisites_attestation" {
-  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise."
+  description = "Explicit attestation that a compatible KEDA operator and CRDs are already installed and running on the cluster. The module cannot safely audit this; it trusts this attestation. Required (must be true) when install_keda = false and n8n_worker_keda_enabled = true. Ignored otherwise, and when create_kubernetes_resources = false (the operator owns KEDA; a plan-time warning says so when it is true)."
   type        = bool
   default     = false
   nullable    = false
 
   validation {
-    condition     = var.install_keda || !var.n8n_worker_keda_enabled || var.existing_keda_prerequisites_attestation
+    condition     = !var.create_kubernetes_resources || var.install_keda || !var.n8n_worker_keda_enabled || var.existing_keda_prerequisites_attestation
     error_message = "existing_keda_prerequisites_attestation must be true when install_keda = false and n8n_worker_keda_enabled = true, confirming a compatible KEDA operator and CRDs already exist on the cluster."
   }
 }

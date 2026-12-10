@@ -95,8 +95,7 @@ apply, and an ordinary mocked plan leaves the values unknown (see
 own `tests/helm-render.tftest.hcl` that pins everything the values map reads
 that would otherwise be unknown, which makes the planned `values` known:
 Cloud SQL's private IP, Memorystore's host/port/auth string, the Workload
-Identity service account's email, the GCS HMAC access ID, and the metadata
-of each module-managed Secret the values map references, all via
+Identity service account's email and the GCS HMAC access ID, all via
 `override_resource`
 (`override_during = plan`). The script runs `terraform test -verbose -json`
 against every run in the file, and fails a run whose values are still
@@ -286,7 +285,7 @@ Set it before running the script:
 N8N_API_KEY=your-key-here ../../tests/scripts/smoke-test.sh
 ```
 
-Or persist it in a `.env` file. The script looks for `.env` next to itself first, then in the current working directory:
+Or persist it in a `.env` file. The script looks for `.env` in the Terraform directory first (`TERRAFORM_DIR` when set, otherwise the directory you run it from), then next to itself, and loads only the first one it finds. A `.env` in the example directory therefore wins over a shared `tests/scripts/.env`:
 
 ```bash
 cp ../../tests/scripts/.env.example ../../tests/scripts/.env

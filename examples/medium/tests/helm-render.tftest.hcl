@@ -48,38 +48,7 @@ mock_provider "google" {
   }
 }
 mock_provider "google-beta" {}
-mock_provider "kubernetes" {
-  override_resource {
-    target          = module.n8n.kubernetes_namespace.n8n
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = module.n8n.kubernetes_secret.n8n
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-enterprise-secrets", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = module.n8n.kubernetes_secret.n8n_db
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-enterprise-db-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = module.n8n.kubernetes_secret.n8n_license
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-license-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = module.n8n.kubernetes_secret.n8n_s3
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-s3-secret", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-  override_resource {
-    target          = module.n8n.kubernetes_secret_v1.n8n_task_runner_token
-    override_during = plan
-    values          = { metadata = { generate_name = "", generation = 0, name = "n8n-task-runner-token", namespace = "n8n", resource_version = "1", uid = "00000000-0000-0000-0000-000000000000" } }
-  }
-}
+mock_provider "kubernetes" {}
 mock_provider "kubectl" {}
 mock_provider "helm" {}
 
