@@ -31,6 +31,7 @@ mock_provider "kubectl" {}
 mock_provider "helm" {}
 mock_provider "random" {}
 mock_provider "time" {}
+mock_provider "tls" {}
 
 variables {
   project_id                  = "test-project"
@@ -157,16 +158,32 @@ run "create_ingress_false_still_drops_the_frontend" {
     condition     = length(google_compute_global_address.lb) == 0 && output.static_ip_name == null && output.n8n_backendconfig_manifest == null && output.n8n_frontendconfig_manifest == null && output.n8n_managed_certificate_manifest == null
     error_message = "create_ingress = false must still remove the static IP and null the manifest outputs."
   }
+}
+
+run "create_ingress_false_nulls_certificate_and_policy_names" {
+  command = plan
+
+  # A pre-shared certificate and an existing policy would each give a
+  # non-null name with create_ingress = true; with it false both must be null.
+  variables {
+    create_ingress                   = false
+    tls_mode                         = "self_signed"
+    existing_cloud_armor_policy_name = "operator-policy"
+  }
 
   assert {
-    condition     = output.ssl_certificate_name == null && output.cloud_armor_policy_name == null
-    error_message = "create_ingress = false must null the certificate and Cloud Armor policy names."
+    condition     = length(google_compute_ssl_certificate.n8n) == 0 && output.ssl_certificate_name == null && output.cloud_armor_policy_name == null
+    error_message = "create_ingress = false must null the certificate and Cloud Armor policy names, even when the TLS and policy inputs would set them."
   }
+
+  # Those two inputs are managed-ingress tuning, so the existing warning fires.
+  expect_failures = [check.ingress_tuning_ignored_when_existing]
 }
 
 # ── Outputs for the operator-created Ingress and Secrets ──────────────────────
-# Only the plan-known branches are asserted: the generated certificate name
-# (name_prefix), the AUTH string and the server CA are unknown under mocks.
+# The generated certificate name (name_prefix), the AUTH string and the server
+# CA are unknown under mocks, so the positive runs pin them with
+# override_resource (override_during = plan) and compare the public output.
 
 run "operator_outputs_are_null_when_their_feature_is_off" {
   command = plan
@@ -208,7 +225,7 @@ run "cloud_armor_policy_name_follows_an_existing_policy" {
   }
 }
 
-run "redis_auth_and_tls_outputs_exist_when_enabled" {
+run "redis_auth_and_tls_outputs_read_the_managed_instance" {
   command = plan
 
   variables {
@@ -216,11 +233,44 @@ run "redis_auth_and_tls_outputs_exist_when_enabled" {
     redis_transit_encryption_enabled = true
   }
 
-  # The values themselves are unknown until Memorystore exists; assert that
-  # the outputs take the instance branch, not the null one.
+  override_resource {
+    target          = google_redis_instance.n8n
+    override_during = plan
+    values = {
+      host            = "10.1.2.4"
+      port            = 6379
+      auth_string     = "not-a-real-redis-auth-token-0123456789"
+      server_ca_certs = [{ cert = "-----BEGIN CERTIFICATE-----\nMIIFakeRedisCA\n-----END CERTIFICATE-----\n" }]
+    }
+  }
+
   assert {
-    condition     = length(google_redis_instance.n8n) == 1 && local.manage_redis_tls_ca
-    error_message = "With AUTH and in-transit encryption on, the AUTH string and server CA outputs must read the managed instance."
+    condition     = nonsensitive(output.redis_auth_string) == "not-a-real-redis-auth-token-0123456789"
+    error_message = "redis_auth_string must carry the managed Memorystore AUTH string."
+  }
+
+  assert {
+    condition     = output.redis_server_ca_pem == "-----BEGIN CERTIFICATE-----\nMIIFakeRedisCA\n-----END CERTIFICATE-----\n"
+    error_message = "redis_server_ca_pem must carry the managed Memorystore server CA."
+  }
+}
+
+run "ssl_certificate_name_follows_the_pre_shared_certificate" {
+  command = plan
+
+  variables {
+    tls_mode = "self_signed"
+  }
+
+  override_resource {
+    target          = google_compute_ssl_certificate.n8n
+    override_during = plan
+    values          = { name = "test-n8n-cert-20260101000000000000000001" }
+  }
+
+  assert {
+    condition     = output.ssl_certificate_name == "test-n8n-cert-20260101000000000000000001"
+    error_message = "ssl_certificate_name must name the module-managed pre-shared certificate for the operator's Ingress annotation."
   }
 }
 
@@ -266,6 +316,8 @@ run "default_mode_keeps_ingress_annotations_without_warning" {
 }
 
 # ── Restore or clone: the operator supplies the original encryption key ───────
+# These prove when the warning fires and clears. terraform test cannot assert a
+# check's message text, so the infra-mode wording is reviewed, not tested.
 
 run "restore_warns_the_operator_to_reuse_the_original_key" {
   command = plan
@@ -291,7 +343,7 @@ run "restore_warning_clears_with_an_acknowledged_core_secret" {
 
   variables {
     postgres_clone_source_instance_name = "source-instance"
-    existing_n8n_core_secret_name       = "n8n-enterprise-secrets"
+    existing_n8n_core_secret_name       = "restored-core"
   }
 
   override_data {
@@ -302,8 +354,8 @@ run "restore_warning_clears_with_an_acknowledged_core_secret" {
   }
 
   assert {
-    condition     = local.effective_core_secret_name == "n8n-enterprise-secrets"
-    error_message = "Naming the operator's core Secret must keep the values pointing at it and clear the warning."
+    condition     = local.effective_core_secret_name == "restored-core"
+    error_message = "Naming the operator's core Secret must point the values at it and clear the warning."
   }
 }
 
