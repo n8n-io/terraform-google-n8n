@@ -880,7 +880,7 @@ locals {
   n8n_ca_bundle_volume = local.n8n_extra_ca_enabled ? {
     name = "ca-bundle"
     secret = {
-      secretName = "n8n-ca-bundle-secret"
+      secretName = local.k8s_secret_names.ca_bundle
       items = [{
         key  = "ca.crt"
         path = "ca.crt"

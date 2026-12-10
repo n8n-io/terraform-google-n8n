@@ -128,7 +128,7 @@ input.
 
 | Secret | Keys | Source | Needed when |
 |---|---|---|---|
-| `n8n-enterprise-secrets` | `N8N_ENCRYPTION_KEY`. (The module's own core Secret also carries `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` for chart 1.x pods; chart 2.x, which this mode targets, reads only the key.) | you generate it (`openssl rand -hex 32`); **back it up** | always, unless `existing_n8n_core_secret_name` is set |
+| `n8n-enterprise-secrets` | `N8N_ENCRYPTION_KEY`. (The module's own core Secret also carries `N8N_HOST`, `N8N_PORT` and `N8N_PROTOCOL` for chart 1.x pods; chart 2.x, which this mode targets, reads only the key.) | you generate it (`openssl rand -hex 32`); **back it up**. When Cloud SQL is restored or cloned (`postgres_restore_*`, `postgres_clone_*`), use the original deployment's key instead, or the stored credentials are unreadable | always, unless `existing_n8n_core_secret_name` is set |
 | the `n8n_license_key_secret_ref` name (the example uses `n8n-license-secret`) | the ref's key (default `license-key`) | your license activation key | `n8n_license_key_secret_ref` is set (one of the two license references is required: a literal `n8n_license_key` is rejected in this mode) |
 | the `n8n_license_cert_secret_ref` name | the ref's key (default `cert`), read as `N8N_LICENSE_CERT` | your base64-encoded offline license certificate | `n8n_license_cert_secret_ref` is set instead of the activation-key reference |
 | `n8n-task-runner-token` | `N8N_RUNNERS_AUTH_TOKEN` | you generate it | `n8n_task_runners_enabled = true` (the default) |
@@ -182,6 +182,8 @@ every host in `n8n_ingress_hosts`: `n8n_webhook_route_prefixes` to
 `n8n_main_service_name`, on `n8n_service_port`. Generate the Ingress from those
 outputs (the example README shows a `jq` one-liner) rather than copying path
 lists: they change with the module. See [`ingress-options.md`](./ingress-options.md).
+`ingress_annotations` has no effect in this mode (a plan-time warning says so):
+put any extra annotations on your own Ingress.
 
 A `ManagedCertificate` only provisions once DNS resolves to `static_ip`, which
 the module's A-record provides when `cloud_dns_zone_name` is set. With DNS

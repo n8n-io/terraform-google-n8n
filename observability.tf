@@ -223,8 +223,15 @@ resource "kubernetes_deployment_v1" "redis_exporter" {
   # Matches every other namespaced n8n resource in n8n.tf/keda.tf: an edge to
   # kubernetes_namespace.n8n on the create_namespace = true path (which itself
   # depends on google_container_node_pool.n8n), and none when the caller owns
-  # the namespace.
-  depends_on = [kubernetes_namespace.n8n, kubernetes_secret.n8n_redis_tls]
+  # the namespace. The Secrets it mounts or reads are listed explicitly: their
+  # names come from local.k8s_secret_names, not from the resources, so there
+  # is no implicit edge (each is an empty list when the module does not own it).
+  depends_on = [
+    kubernetes_namespace.n8n,
+    kubernetes_secret.n8n_redis_tls,
+    kubernetes_secret.redis_auth,
+    kubernetes_secret.n8n_redis,
+  ]
 }
 
 resource "kubernetes_service_v1" "redis_exporter" {

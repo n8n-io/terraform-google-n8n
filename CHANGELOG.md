@@ -27,7 +27,10 @@ this project adheres to the stability contract in
   operator owns every Secret the values reference, and the module rejects (hard
   validation) a literal `n8n_license_key`, `n8n_encryption_key`,
   `redis_password`, `n8n_database_password` and `gcs_hmac_secret`, since
-  nothing would read them back out of Terraform state. New outputs:
+  nothing would read them back out of Terraform state (the last three only on
+  their external paths). A plan-time warning flags `ingress_annotations` as
+  ignored in the mode, and the Cloud SQL restore/clone warning tells you to
+  put the original encryption key in the core Secret you create. New outputs:
   `n8n_backendconfig_manifest`, `n8n_frontendconfig_manifest`,
   `n8n_managed_certificate_manifest` and
   `n8n_keda_trigger_authentication_manifest` (the exact objects the module

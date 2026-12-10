@@ -157,6 +157,154 @@ run "create_ingress_false_still_drops_the_frontend" {
     condition     = length(google_compute_global_address.lb) == 0 && output.static_ip_name == null && output.n8n_backendconfig_manifest == null && output.n8n_frontendconfig_manifest == null && output.n8n_managed_certificate_manifest == null
     error_message = "create_ingress = false must still remove the static IP and null the manifest outputs."
   }
+
+  assert {
+    condition     = output.ssl_certificate_name == null && output.cloud_armor_policy_name == null
+    error_message = "create_ingress = false must null the certificate and Cloud Armor policy names."
+  }
+}
+
+# ── Outputs for the operator-created Ingress and Secrets ──────────────────────
+# Only the plan-known branches are asserted: the generated certificate name
+# (name_prefix), the AUTH string and the server CA are unknown under mocks.
+
+run "operator_outputs_are_null_when_their_feature_is_off" {
+  command = plan
+
+  assert {
+    condition     = output.ssl_certificate_name == null && output.cloud_armor_policy_name == null
+    error_message = "With tls_mode = google_managed and no source restriction there is no pre-shared certificate and no Cloud Armor policy."
+  }
+
+  assert {
+    condition     = nonsensitive(output.redis_auth_string) == null && output.redis_server_ca_pem == null
+    error_message = "With Memorystore AUTH and in-transit encryption off there is no AUTH string and no server CA to hand to the operator."
+  }
+}
+
+run "cloud_armor_policy_name_follows_the_module_policy" {
+  command = plan
+
+  variables {
+    ingress_source_cidrs = ["203.0.113.0/24"]
+  }
+
+  assert {
+    condition     = output.cloud_armor_policy_name == "test-n8n-armor" && output.cloud_armor_policy_name == google_compute_security_policy.n8n[0].name
+    error_message = "cloud_armor_policy_name must name the module-created policy the BackendConfig attaches."
+  }
+}
+
+run "cloud_armor_policy_name_follows_an_existing_policy" {
+  command = plan
+
+  variables {
+    existing_cloud_armor_policy_name = "operator-policy"
+  }
+
+  assert {
+    condition     = output.cloud_armor_policy_name == "operator-policy" && length(google_compute_security_policy.n8n) == 0
+    error_message = "cloud_armor_policy_name must pass an existing policy name through without creating one."
+  }
+}
+
+run "redis_auth_and_tls_outputs_exist_when_enabled" {
+  command = plan
+
+  variables {
+    redis_auth_enabled               = true
+    redis_transit_encryption_enabled = true
+  }
+
+  # The values themselves are unknown until Memorystore exists; assert that
+  # the outputs take the instance branch, not the null one.
+  assert {
+    condition     = length(google_redis_instance.n8n) == 1 && local.manage_redis_tls_ca
+    error_message = "With AUTH and in-transit encryption on, the AUTH string and server CA outputs must read the managed instance."
+  }
+}
+
+# ── Inert inputs warn ─────────────────────────────────────────────────────────
+
+run "ingress_annotations_warn_without_kubernetes_resources" {
+  command = plan
+
+  variables {
+    ingress_annotations = { "example.com/owner" = "platform" }
+  }
+
+  expect_failures = [check.ingress_annotations_ignored_without_kubernetes_resources]
+}
+
+run "ingress_annotations_warning_is_single_with_create_ingress_false" {
+  command = plan
+
+  variables {
+    create_ingress      = false
+    ingress_annotations = { "example.com/owner" = "platform" }
+  }
+
+  # Only the existing create_ingress = false warning fires; the
+  # infrastructure-only one is scoped to create_ingress = true.
+  expect_failures = [check.ingress_annotations_ignored_when_existing]
+}
+
+run "default_mode_keeps_ingress_annotations_without_warning" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = true
+    n8n_license_key             = "test-license-key-not-real"
+    n8n_license_key_secret_ref  = null
+    ingress_annotations         = { "example.com/owner" = "platform" }
+  }
+
+  assert {
+    condition     = one(kubernetes_ingress_v1.n8n).metadata[0].annotations["example.com/owner"] == "platform"
+    error_message = "In the default mode the annotations must reach the module-managed Ingress, with no warning."
+  }
+}
+
+# ── Restore or clone: the operator supplies the original encryption key ───────
+
+run "restore_warns_the_operator_to_reuse_the_original_key" {
+  command = plan
+
+  variables {
+    postgres_clone_source_instance_name = "source-instance"
+  }
+
+  override_data {
+    target = data.google_sql_database_instance.restore_source
+    values = {
+      database_version = "POSTGRES_16"
+    }
+  }
+
+  # The module generates no key in this mode, so the warning must still fire:
+  # the operator-created core Secret has to carry the original key.
+  expect_failures = [check.postgres_restore_without_encryption_key_continuity]
+}
+
+run "restore_warning_clears_with_an_acknowledged_core_secret" {
+  command = plan
+
+  variables {
+    postgres_clone_source_instance_name = "source-instance"
+    existing_n8n_core_secret_name       = "n8n-enterprise-secrets"
+  }
+
+  override_data {
+    target = data.google_sql_database_instance.restore_source
+    values = {
+      database_version = "POSTGRES_16"
+    }
+  }
+
+  assert {
+    condition     = local.effective_core_secret_name == "n8n-enterprise-secrets"
+    error_message = "Naming the operator's core Secret must keep the values pointing at it and clear the warning."
+  }
 }
 
 # ── Names the operator must use ───────────────────────────────────────────────
