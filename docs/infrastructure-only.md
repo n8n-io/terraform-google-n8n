@@ -96,9 +96,10 @@ only controller the module would install. Install it before n8n: the values set
 | KEDA | `keda` | `keda` from `keda_chart_repository`, version `keda_chart_version` |
 
 KEDA must be able to read Secrets in the n8n namespace when the
-TriggerAuthentication exists, that is when Redis uses AUTH or in-transit
-encryption (it references the AUTH Secret and the Redis CA Secret), which is
-the KEDA chart's default. `existing_keda_prerequisites_attestation` is
+TriggerAuthentication exists, that is when Redis needs a password or a CA:
+managed Memorystore with AUTH or in-transit encryption, or an external Redis
+with `redis_password_secret_ref` (it references the password Secret and the
+Redis CA Secret). That is the KEDA chart's default. `existing_keda_prerequisites_attestation` is
 not needed in this mode; setting it only raises a plan-time warning.
 
 The identity that ran `terraform apply` is not granted any cluster role. An

@@ -135,9 +135,11 @@ Each output is the exact object the module would have applied:
 terraform output -raw n8n_backendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_frontendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_managed_certificate_manifest | kubectl apply -f -
-# Only when redis_auth_enabled or redis_transit_encryption_enabled is true.
-# Otherwise the output is null, Terraform drops it from state, and
-# `terraform output` errors with "Output not found"; there is nothing to apply:
+# Only when Redis needs a password or a CA: managed Memorystore with
+# redis_auth_enabled or redis_transit_encryption_enabled, or an external Redis
+# with redis_password_secret_ref (not used in this example). Otherwise the
+# output is null, Terraform drops it from state, and `terraform output` errors
+# with "Output not found"; there is nothing to apply:
 # terraform output -raw n8n_keda_trigger_authentication_manifest | kubectl apply -f -
 ```
 
