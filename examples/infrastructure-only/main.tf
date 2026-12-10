@@ -29,7 +29,8 @@ module "n8n" {
   create_kubernetes_resources = false
 
   # A literal license key is rejected in this mode: the license reaches n8n
-  # through a Secret you create (README step 3).
+  # through a Secret you create (README step 3). Null (the default) means the
+  # module's fixed n8n-license-secret / license-key.
   n8n_license_key_secret_ref = var.n8n_license_key_secret_ref
   n8n_image_tag              = var.n8n_image_tag
   gcs_location               = var.gcs_location

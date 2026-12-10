@@ -38,7 +38,11 @@ Secret holding the key), or, for air-gapped and egress-restricted clusters,
 `var.n8n_license_cert_secret_ref` (a caller-managed Secret holding an
 offline license certificate rendered as `N8N_LICENSE_CERT` through
 `config.extraEnv`, never through the chart's `license.existingSecret`
-block - see "Offline license activation" in README.md).
+block - see "Offline license activation" in README.md). With
+`create_kubernetes_resources = false` the rule is zero or one of the two
+references (a literal key is rejected); with neither, the Helm values name
+`n8n-license-secret`, which the operator creates, as in the AWS and Azure
+modules.
 
 The module **creates its own VPC**. Reference deployments are organized as
 **three sizing tiers**: [`examples/small/`](./examples/small/) is the smallest

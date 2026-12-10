@@ -7,8 +7,9 @@ n8n_fqdn             = "n8n.example.com"
 cloud_dns_zone_name  = "my-cloud-dns-zone" # empty = manage the A-record yourself
 
 # The license reaches n8n through a Kubernetes Secret YOU create (README step 3);
-# a literal key is rejected in infrastructure-only mode. These are the defaults.
-# n8n_license_key_secret_ref = { name = "n8n-license-secret", key = "license-key" }
+# a literal key is rejected in infrastructure-only mode. Unset, the Secret is
+# n8n-license-secret with the key license-key; name your own Secret with:
+# n8n_license_key_secret_ref = { name = "my-license-secret", key = "license-key" }
 
 # Let Terraform disable iam.disableServiceAccountKeyCreation for the GCS HMAC key.
 # Requires org-policy admin rights; otherwise leave false and disable it manually.

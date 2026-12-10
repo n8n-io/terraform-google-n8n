@@ -279,6 +279,7 @@ Same four layers as AWS and Azure, with the GKE caveats noted:
 | Values local + `n8n_helm_values` / chart repository / version outputs | yes | yes | Port |
 | Twin preconditions on the output | two | two | Two (worker-pools chart support, n8n 3.x image), same as both siblings |
 | Reject literal license/encryption key | yes | yes, plus Blob, OTLP, log streaming | Port; list fixed in task 1 |
+| License input in the mode | none required, at most one ref (falls back to the core Secret) | none required, at most one ref (falls back to `n8n-license-secret`) | Port, Azure's fallback (`n8n-license-secret` / `license-key`, the name the direct-key path already uses) |
 | New `*_secret_ref` inputs | no | two | None expected; existing refs already cover credentials (verify) |
 | `moved` blocks | 4 | 6 | Three expected (`helm_release.n8n`, `random_password.task_runner_token`, `kubernetes_secret_v1.n8n_task_runner_token`); confirmed in task 2 |
 | `modules/controllers` input | added (controllers + StorageClass) | not needed | Not needed (root passes gated values) |

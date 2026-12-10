@@ -412,12 +412,17 @@ locals {
   # on that path and local.n8n_license_values omits existingSecret entirely
   # (see local.n8n_license_cert_env for the N8N_LICENSE_CERT entry it emits
   # instead). All three sources remain mutually exclusive (variables.tf's
-  # validation), so exactly one of these branches is ever active.
+  # validation), so at most one of these branches is ever active. With
+  # create_kubernetes_resources = false none may be set (as in
+  # terraform-aws-n8n and terraform-azurerm-n8n): the values then name the
+  # built-in license Secret, which the operator creates, the same name and key
+  # kubernetes_secret.n8n_license uses on the direct-key path.
   manage_license_secret = var.n8n_license_key != null
   n8n_license_uses_cert = var.n8n_license_cert_secret_ref != null
+  n8n_license_uses_ref  = var.n8n_license_key_secret_ref != null
 
-  effective_license_secret_name = local.manage_license_secret ? local.k8s_secret_names.license : (local.n8n_license_uses_cert ? null : var.n8n_license_key_secret_ref.name)
-  effective_license_secret_key  = local.manage_license_secret ? "license-key" : (local.n8n_license_uses_cert ? null : var.n8n_license_key_secret_ref.key)
+  effective_license_secret_name = local.n8n_license_uses_cert ? null : (local.n8n_license_uses_ref ? var.n8n_license_key_secret_ref.name : local.k8s_secret_names.license)
+  effective_license_secret_key  = local.n8n_license_uses_cert ? null : (local.n8n_license_uses_ref ? var.n8n_license_key_secret_ref.key : "license-key")
 
   # The chart's license values (helm_release.n8n, n8n.tf). Kept as a named
   # local so its shape is assertable under the mock provider, where

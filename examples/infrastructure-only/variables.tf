@@ -27,14 +27,12 @@ variable "n8n_fqdn" {
 }
 
 variable "n8n_license_key_secret_ref" {
-  description = "Caller-managed Kubernetes Secret (name and key) in the n8n namespace holding the n8n Enterprise license activation key, passed through to the module's n8n_license_key_secret_ref. You create this Secret yourself (README step 3): in infrastructure-only mode the module creates no Kubernetes Secret, so a literal license key is not accepted."
+  description = "Caller-managed Kubernetes Secret (name and key) in the n8n namespace holding the n8n Enterprise license activation key, passed through to the module's n8n_license_key_secret_ref. You create this Secret yourself (README step 3): in infrastructure-only mode the module creates no Kubernetes Secret, so a literal license key is not accepted. Null (the default) leaves the module's fixed Secret name n8n-license-secret with the key license-key, which you create without setting this input at all."
   type = object({
     name = string
     key  = optional(string, "license-key")
   })
-  default = {
-    name = "n8n-license-secret"
-  }
+  default = null
 }
 
 variable "n8n_image_tag" {

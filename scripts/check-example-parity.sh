@@ -60,8 +60,9 @@ missing_ok() {
     customer-managed-gcs) echo "gcs_location n8n_image_tag manage_sa_key_org_policy gcs_force_destroy n8n_license_cert_secret_ref" ;;
     customer-managed-everything) echo "gcs_location n8n_image_tag cloud_dns_zone_name n8n_main_hpa_min_replicas manage_sa_key_org_policy postgres_backup_retained_backups postgres_transaction_log_retention_days gke_deletion_protection postgres_deletion_protection gcs_force_destroy n8n_license_cert_secret_ref" ;;
     worker-pools) echo "n8n_license_cert_secret_ref" ;;
-    # Takes the license through n8n_license_key_secret_ref only: a literal key
-    # is rejected when the module creates no Kubernetes Secret, and the offline
+    # Takes the license through a Secret the operator creates (the module's
+    # fixed name by default, or n8n_license_key_secret_ref): a literal key is
+    # rejected when the module creates no Kubernetes Secret, and the offline
     # certificate reference is shown in examples/small only.
     infrastructure-only) echo "n8n_license_key n8n_license_cert_secret_ref" ;;
     *) echo "" ;;

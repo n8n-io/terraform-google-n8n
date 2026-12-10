@@ -469,6 +469,62 @@ run "pull_secrets_leave_the_service_account_to_the_operator" {
   }
 }
 
+# ── License: no input required, at most one reference ─────────────────────────
+# Same rule as terraform-aws-n8n and terraform-azurerm-n8n: in this mode the
+# values fall back to the built-in license Secret, which the operator creates.
+
+run "no_license_input_names_the_built_in_secret" {
+  command = plan
+
+  variables {
+    n8n_license_key_secret_ref = null
+  }
+
+  assert {
+    condition = (
+      nonsensitive(local.effective_license_secret_name) == "n8n-license-secret" &&
+      nonsensitive(local.effective_license_secret_key) == "license-key" &&
+      nonsensitive(local.n8n_license_values.existingSecret.name) == output.n8n_secret_names.license
+    )
+    error_message = "With no license input the Helm values must reference the built-in n8n-license-secret / license-key, the name n8n_secret_names publishes."
+  }
+}
+
+run "license_cert_reference_alone_is_accepted" {
+  command = plan
+
+  variables {
+    n8n_license_key_secret_ref  = null
+    n8n_license_cert_secret_ref = { name = "operator-license-cert" }
+  }
+
+  assert {
+    condition     = nonsensitive(local.effective_license_secret_name) == null && !nonsensitive(contains(keys(local.n8n_license_values), "existingSecret"))
+    error_message = "The offline-certificate path must not fall back to the built-in activation-key Secret."
+  }
+}
+
+run "both_license_references_are_rejected" {
+  command = plan
+
+  variables {
+    n8n_license_cert_secret_ref = { name = "operator-license-cert" }
+  }
+
+  expect_failures = [var.n8n_license_key_secret_ref]
+}
+
+run "default_mode_still_requires_a_license_input" {
+  command = plan
+
+  variables {
+    create_kubernetes_resources = true
+    n8n_license_key_secret_ref  = null
+  }
+
+  expect_failures = [var.n8n_license_key_secret_ref]
+}
+
 # ── Literal credentials are rejected ──────────────────────────────────────────
 
 run "literal_license_key_is_rejected" {

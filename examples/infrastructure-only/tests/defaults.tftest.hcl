@@ -40,6 +40,13 @@ run "operator_inputs_are_published_as_outputs" {
     error_message = "The example must publish the ServiceAccount, chart repository and chart version."
   }
 
+  # No license input by default: the module's built-in n8n-license-secret
+  # applies, as in the AWS and Azure examples.
+  assert {
+    condition     = var.n8n_license_key_secret_ref == null && output.n8n_secret_names.license == "n8n-license-secret"
+    error_message = "The example must default to no license reference and publish the built-in license Secret name the operator creates."
+  }
+
   assert {
     condition     = output.redis_exporter_service_name == null
     error_message = "The Redis exporter is a Kubernetes resource and must not exist in this example."
