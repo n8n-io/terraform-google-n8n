@@ -135,8 +135,9 @@ Each output is the exact object the module would have applied:
 terraform output -raw n8n_backendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_frontendconfig_manifest | kubectl apply -f -
 terraform output -raw n8n_managed_certificate_manifest | kubectl apply -f -
-# Only when redis_auth_enabled or redis_transit_encryption_enabled is true;
-# otherwise the output is null and there is nothing to apply:
+# Only when redis_auth_enabled or redis_transit_encryption_enabled is true.
+# Otherwise the output is null, Terraform drops it from state, and
+# `terraform output` errors with "Output not found"; there is nothing to apply:
 # terraform output -raw n8n_keda_trigger_authentication_manifest | kubectl apply -f -
 ```
 
@@ -208,7 +209,14 @@ The Google-managed certificate provisions once the A-record points at
 `static_ip` (a few minutes). Then run
 `../../tests/scripts/smoke-test.sh` (see
 [`tests/scripts/README.md`](../../tests/scripts/README.md)) from this
-directory, with `N8N_API_KEY` set.
+directory, with `N8N_API_KEY` set. Keep the key in a `.env` in this directory:
+it takes precedence over a `tests/scripts/.env` left over from another
+deployment.
+
+Expect one smoke-test warning, `HPA 'n8n-webhook-processor' not found`,
+unless you created the optional webhook HorizontalPodAutoscaler
+([`docs/infrastructure-only.md`](../../docs/infrastructure-only.md#optional-objects)).
+The module creates it only when it owns the Kubernetes resources.
 
 ### Teardown
 
