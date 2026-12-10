@@ -22,8 +22,10 @@ uninstall n8n and delete the namespace and the Secrets it created.
   Terraform do it (needs `roles/orgpolicy.policyAdmin`).
 - `gcloud auth application-default login`.
 - Deployer IAM: `roles/iam.serviceAccountAdmin` (always: the Workload Identity
-  binding), `roles/resourcemanager.projectIamAdmin` (`create_gke` and
-  `create_postgres_instance` default to true) and `storage.buckets.setIamPolicy`
+  binding), `resourcemanager.projects.setIamPolicy` through
+  `roles/resourcemanager.projectIamAdmin` (`create_gke` and
+  `create_postgres_instance` default to true), `roles/servicenetworking.networksAdmin`
+  (`servicenetworking.services.addPeering`; `create_psa` defaults to true) and `storage.buckets.setIamPolicy`
   on the bucket (always; `roles/editor` covers a module-created bucket). See
   [the root README prerequisites](../../README.md) for the full list.
 - `kubectl`, `helm`, `jq` and `openssl` on the machine that installs n8n, and
@@ -72,7 +74,11 @@ or generated here, never written into a file in the repository.
 
 ```bash
 # n8n encryption key. BACK THIS UP before you continue: losing it makes every
-# stored credential unreadable, and the module does not hold a copy.
+# stored credential unreadable, and the module does not hold a copy. $KEY lives
+# only in this shell: save it in your password manager now (`printf '%s\n'
+# "$KEY"` prints it once), or read it back later with
+# kubectl -n "$NS" get secret n8n-enterprise-secrets \
+#   -o jsonpath='{.data.N8N_ENCRYPTION_KEY}' | base64 -d
 KEY="$(openssl rand -hex 32)"
 printf '%s' "$KEY" | kubectl -n "$NS" create secret generic n8n-enterprise-secrets \
   --from-file=N8N_ENCRYPTION_KEY=/dev/stdin
@@ -230,7 +236,7 @@ See [`docs/destroy-cleanup.md`](../../docs/destroy-cleanup.md).
 
 ## Production considerations
 
-This example's defaults favor easy teardown over production hardening. Before running this against a real workload, review:
+This example's defaults favor protection against accidental teardown over easy teardown (`terraform destroy` needs the overrides shown in [Teardown](#teardown)). Before running this against a real workload, review:
 
 - `postgres_deletion_protection` (default `true`) blocks `terraform destroy` of the Cloud SQL instance.
 - `postgres_backup_retained_backups` / `postgres_transaction_log_retention_days` (both default `null`, meaning "Cloud SQL's own default") let you raise backup/PITR retention beyond the provider default.
