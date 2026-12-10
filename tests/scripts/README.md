@@ -112,8 +112,11 @@ Targets:
   that adds, removes or reshapes keys (single main, caller-managed Secrets
   and database, the offline license certificate, Memorystore TLS and AUTH,
   external Redis, the execution concurrency limit and pruning toggle, task
-  runner options, custom image and pod options, and observability/Secret
-  Manager integrations). **When you add a branch to the values map, add its
+  runner options, custom image and pod options, observability/Secret
+  Manager integrations and the partner attribution label, the observability
+  Secret references, and fixed scaling without a module-managed Ingress).
+  Every run must plan exactly one `helm_release.n8n`, or the script fails.
+  **When you add a branch to the values map, add its
   inputs to the run whose theme fits, or a new run.**
 - **`examples/small` and `examples/medium`** check that a real caller's
   wiring renders, addressing the overrides through `module.n8n` (a parent's

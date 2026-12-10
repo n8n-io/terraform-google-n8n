@@ -64,8 +64,16 @@ failed=()
 # render <label> <file holding one helm_release change as JSON>
 render() {
   local label=$1 change=$2 repository version namespace chart chart_dir objects
-  if ! jq -e '.after.values[0] != null and (.after_unknown.values // [true] | .[0] | not)' "$change" >/dev/null; then
+  if ! jq -e '(.after_unknown.values // true) | type == "array" and all(. == false)' "$change" >/dev/null; then
     echo "FAIL: $label: helm_release.n8n values are still unknown at plan; a value the values map reads needs an override in that tests/helm-render.tftest.hcl" >&2
+    failed+=("$label")
+    return
+  fi
+  # The module sends exactly one values document. A second one would be merged
+  # over the first by Helm, so require one known string rather than render
+  # only element 0 and miss whatever a later document overrides.
+  if ! jq -e '(.after.values | type == "array" and length == 1) and (.after.values[0] | type == "string")' "$change" >/dev/null; then
+    echo "FAIL: $label: expected helm_release.n8n to plan exactly one values document; render the whole list here if the module now sends more" >&2
     failed+=("$label")
     return
   fi
@@ -108,8 +116,9 @@ render() {
 for target in "${targets[@]}"; do
   name=${target#examples/}
   [[ "$target" == . ]] && name=module
-  work="$tmp/$name"
-  mkdir -p "$work"
+  # The target name is only a label: a target such as examples/.. would
+  # otherwise put the plan JSON outside $tmp and out of the trap's reach.
+  work=$(mktemp -d "$tmp/target.XXXXXX")
   if [[ ! -f "$target/tests/helm-render.tftest.hcl" ]]; then
     echo "FAIL: $name: no $target/tests/helm-render.tftest.hcl" >&2
     failed+=("$name")
@@ -128,28 +137,34 @@ for target in "${targets[@]}"; do
     continue
   fi
 
-  # One name per run that planned helm_release.n8n, wherever the target nests
-  # the module. Run names are HCL identifiers, so they are safe as file names.
-  jq -r 'select(.type == "test_plan") | .["@testrun"] as $run
-         | .test_plan.resource_changes[]
-         | select(.type == "helm_release" and .name == "n8n") | $run' "$log" >"$work/runs"
-  if [[ ! -s "$work/runs" ]]; then
-    echo "FAIL: $name: no run planned helm_release.n8n" >&2
+  # Every run in the file (taken from its completion event, so a run that
+  # emits no plan, such as a `command = apply` run, still counts) must produce
+  # exactly one plan holding exactly one helm_release.n8n, wherever the target
+  # nests the module. Otherwise a run could drop out of the render without
+  # failing anything. Output: "<run> <plans> <releases>" per run.
+  jq -rs '([.[] | select(.type == "test_run" and .test_run.progress == "complete") | .test_run.run] | unique) as $runs
+          | . as $events | $runs[] as $run
+          | [$events[] | select(.type == "test_plan" and .["@testrun"] == $run)] as $plans
+          | "\($run) \($plans | length) \([$plans[].test_plan.resource_changes[]? | select(.type == "helm_release" and .name == "n8n")] | length)"' "$log" >"$work/counts"
+  if [[ ! -s "$work/counts" ]]; then
+    echo "FAIL: $name: no run completed" >&2
     failed+=("$name")
     continue
   fi
-  dupes=$(sort "$work/runs" | uniq -d)
-  if [[ -n "$dupes" ]]; then
-    echo "FAIL: $name: more than one helm_release.n8n in run(s): $dupes" >&2
+  bad=$(awk '$2 != 1 || $3 != 1 { printf "%s%s (%s plans, %s releases)", sep, $1, $2, $3; sep = ", " }' "$work/counts")
+  if [[ -n "$bad" ]]; then
+    echo "FAIL: $name: each run must produce one plan with one helm_release.n8n: $bad" >&2
     failed+=("$name")
     continue
   fi
-  while read -r run; do
+  # Run names are HCL identifiers, so they are safe in file names. The "run."
+  # prefix keeps a run named e.g. "test" from overwriting test.json above.
+  while read -r run _; do
     jq -c --arg run "$run" 'select(.type == "test_plan" and .["@testrun"] == $run)
          | .test_plan.resource_changes[]
-         | select(.type == "helm_release" and .name == "n8n") | .change' "$log" >"$work/$run.json"
-    render "$name/$run" "$work/$run.json"
-  done <"$work/runs"
+         | select(.type == "helm_release" and .name == "n8n") | .change' "$log" >"$work/run.$run.json"
+    render "$name/$run" "$work/run.$run.json"
+  done <"$work/counts"
 done
 
 if ((${#failed[@]})); then

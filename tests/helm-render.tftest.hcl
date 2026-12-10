@@ -4,8 +4,9 @@
 # helm_release.values is unknown under plan mocks because the values map reads
 # a few attributes only Google Cloud knows (the Cloud SQL private IP, the
 # Memorystore host/port/auth_string, the Workload Identity service account's
-# email, and the GCS HMAC access ID), plus every module-managed Kubernetes
-# Secret's metadata (the kubernetes provider's metadata block mixes set and
+# email, and the GCS HMAC access ID), plus the metadata of each module-managed
+# Kubernetes Secret the values map references (the kubernetes provider's
+# metadata block mixes set and
 # computed sub-fields, so the whole block shows unknown even though name is
 # set in config). This file pins those with override_resource
 # (override_during = plan), which makes helm_release.n8n's planned `values`
@@ -25,16 +26,16 @@
 # misspelt, retired or misplaced key anywhere in these runs fails the render,
 # and so would the apply.
 #
-# Worker pools (n8n_worker_pools) are deliberately not a run here:
-# locals.n8n_chart_renders_worker_pools (worker-pools.tf) only ever clears for
-# a chart 2.x prerelease whose own identifier names the feature (e.g.
-# 2.0.0-preview.workerpools.1), and no such chart build exists yet - the
-# feature (n8n-io/n8n-hosting#189) is merged only to the chart's
-# preview/worker-pools branch, which predates chart 2.0's env.shared/
-# env.worker model and has not been rebased onto it (see
+# Worker pools (n8n_worker_pools) are deliberately not a run here. A run could
+# plan them (locals.n8n_chart_renders_worker_pools in worker-pools.tf clears
+# for a chart version whose prerelease identifier names the feature, or when
+# n8n_worker_pools_chart_verified = true), but there is no published chart to
+# render them against: the feature (n8n-io/n8n-hosting#189) is merged only to
+# the chart's preview/worker-pools branch, which predates chart 2.0's
+# env.shared/env.worker model and has not been rebased onto it (see
 # examples/worker-pools/README.md, "Getting a chart that renders pools").
-# Rendering a synthetic chart-version placeholder here would prove nothing
-# about an actual chart build.
+# Rendering against chart 2.0.0, which lacks queueMode.workerGroups, would
+# prove nothing about an actual pools build.
 
 mock_provider "google" {
   # The two endpoints the values map reads, the Workload Identity service
@@ -277,6 +278,7 @@ run "custom_image_and_pod_options" {
   variables {
     n8n_image_repository       = "us-docker.pkg.dev/test-project/n8n/n8n"
     n8n_image_tag              = "3.4.1-mypackages"
+    n8n_image_pull_policy      = "Always"
     n8n_task_runner_image_tag  = "3.4.1"
     n8n_image_pull_secrets     = ["registry-creds"]
     n8n_custom_extensions_path = "/opt/n8n-nodes"
@@ -301,11 +303,13 @@ run "custom_image_and_pod_options" {
   }
 }
 
-# Telemetry and integrations that add env entries and Secret references.
+# Telemetry and integrations that add env entries and Secret references, plus
+# the partner attribution label (adds the top-level podLabels key).
 run "observability_and_integrations" {
   command = plan
 
   variables {
+    google_partner_attribution_label = "isol_plb32_0123456789abcdef"
     n8n_metrics_enabled              = true
     n8n_otel_enabled                 = true
     n8n_otel_exporter_otlp_endpoint  = "http://otel-collector.observability.svc.cluster.local:4318"
@@ -316,5 +320,35 @@ run "observability_and_integrations" {
     ]
     n8n_secret_manager_enabled    = true
     n8n_secret_manager_secret_ids = ["projects/test-project/secrets/n8n-smtp-password"]
+  }
+}
+
+# The Secret-reference alternatives to the literal OTLP headers and log
+# streaming destinations: each renders an env.shared entry as a secretKeyRef
+# object instead of a string. Mutually exclusive with the literals above, so a
+# run of their own.
+run "observability_secret_refs" {
+  command = plan
+
+  variables {
+    n8n_otel_enabled                          = true
+    n8n_otel_exporter_otlp_endpoint           = "http://otel-collector.observability.svc.cluster.local:4318"
+    n8n_otel_exporter_otlp_headers_secret_ref = { name = "caller-otel-headers" }
+    n8n_log_streaming_managed_by_env          = true
+    n8n_log_streaming_destinations_secret_ref = { name = "caller-log-streaming" }
+  }
+}
+
+# Caller-owned scaling and no module-managed Ingress: fixed replica counts
+# instead of the main HPA, the external webhook HPA and KEDA (different chart
+# template paths), and no BackendConfig annotation under service.
+run "fixed_scaling_without_ingress" {
+  command = plan
+
+  variables {
+    n8n_main_hpa_enabled    = false
+    n8n_webhook_hpa_enabled = false
+    n8n_worker_keda_enabled = false
+    create_ingress          = false
   }
 }
