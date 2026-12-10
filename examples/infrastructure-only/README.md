@@ -94,11 +94,15 @@ terraform output -raw n8n_database_password | kubectl -n "$NS" create secret gen
   n8n-enterprise-db-secret --from-file=password=/dev/stdin
 
 # Redis AUTH and in-transit encryption are off in this example (it sets neither
-# redis_auth_enabled nor redis_transit_encryption_enabled). If you enable them
-# in main.tf, also create these two Secrets, since the outputs are null
-# otherwise and `terraform output` errors:
+# redis_auth_enabled nor redis_transit_encryption_enabled). Each output below
+# is null, and `terraform output` errors, unless its own option is on in
+# main.tf. Run only the block for the option you enabled.
+#
+# redis_auth_enabled = true:
 #   terraform output -raw redis_auth_string | kubectl -n "$NS" create secret generic \
 #     n8n-redis-auth-secret --from-file=password=/dev/stdin
+#
+# redis_transit_encryption_enabled = true:
 #   terraform output -raw redis_server_ca_pem > /tmp/redis-ca.crt
 #   kubectl -n "$NS" create secret generic n8n-redis-tls-secret \
 #     --from-file=ca.crt=/tmp/redis-ca.crt --from-literal=tls=enable
