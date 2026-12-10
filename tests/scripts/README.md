@@ -134,7 +134,11 @@ It proves the values render; it says nothing about whether a cluster accepts
 the objects. It also can't catch a typo the chart's schema doesn't check: env
 var names under `env.*` (only their format is checked), or the contents of
 `extraVolumes`, `dnsConfig`, `podAnnotations` and the KEDA trigger `metadata`.
-The plan-time asserts on the module's locals cover those.
+Plan-time asserts cover only the parts the module builds in its own locals
+(caller extra volumes, the DNS config, the extra env maps). Keys written
+inline in `local.n8n_helm_values` itself, such as the default worker's KEDA
+trigger `metadata` keys (`address`, `listName`, `listLength`, `enableTLS`),
+have no plan-time assert: a typo there shows up only on a live deploy.
 
 Set `N8N_CHART_DIR` to render every target against a local chart checkout
 instead of pulling the pinned version, the same as `check-n8n-chart.sh` above.

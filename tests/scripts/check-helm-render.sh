@@ -30,8 +30,12 @@
 # accepted by a cluster, and it checks nothing about the Google Cloud side. It
 # also cannot catch a typo the chart's schema doesn't check: env var names
 # under env.* (only their format is checked), or the contents of
-# extraVolumes, dnsConfig, podAnnotations and the KEDA trigger metadata. The
-# plan-time asserts on the module's locals are what cover those.
+# extraVolumes, dnsConfig, podAnnotations and the KEDA trigger metadata.
+# Plan-time asserts cover only the parts built in the module's own locals
+# (caller extra volumes, the DNS config, the extra env maps). Keys written
+# inline in local.n8n_helm_values, such as the default worker's KEDA trigger
+# metadata keys, have no plan-time assert: a typo there shows up only on a
+# live deploy.
 #
 # Usage: check-helm-render.sh [target ...]   (default: every target above)
 # N8N_CHART_DIR: render against a local chart checkout instead of pulling the
