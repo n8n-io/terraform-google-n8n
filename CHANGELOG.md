@@ -248,6 +248,25 @@ this project adheres to the stability contract in
   `/webhook` also sent test webhooks (`/webhook-test`) to the webhook
   processors.
 
+- `tests/scripts/smoke-test.sh` no longer skips the multi-main leader check
+  on a healthy long-running deployment. The check scanned the main pod's
+  last 100 log lines for `leader` or `leadership` messages, so old
+  activity could scroll out of the window. It also missed output entirely
+  with `n8n_log_level` above `info` or `n8n_log_output` set to `file`. The
+  check now reads n8n's leader key (`<prefix>:main_instance_leader`) from
+  Redis, inside a main pod with `kubectl exec`, using the pod's own Redis
+  settings so the password never reaches your machine or the output. It
+  warns when no leader key is observed after about 10 seconds, and warns
+  as unverified when it cannot read the key (for example a TLS, AUTH, or
+  `kubectl exec` failure). Ported from
+  `terraform-aws-n8n` #221. No Terraform input, output, or resource
+  changes. `tests/scripts/test-leader-probe.sh` adds offline regression
+  coverage for the probe's Redis response and configuration handling
+  (present/empty/unsafe key values, AUTH and SELECT accepted and
+  rejected, a malformed reply, a TLS handshake against a plaintext
+  listener, a refused connection, and the `*_FILE`/cluster-mode
+  short-circuits).
+
 ## [0.2.0] - 2026-10-31
 
 ### Added

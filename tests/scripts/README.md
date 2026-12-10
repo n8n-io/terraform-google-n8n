@@ -109,6 +109,22 @@ Adding a new count-gated resource? Add its enabling switch to
 `tests/checkov/opt-in.tfvars` and its resource address to this script's
 `REQUIRED_OPT_IN_RESOURCES`, or the opt-in pass silently stops reaching it.
 
+## Leader-probe regression test (`test-leader-probe.sh`)
+
+`test-leader-probe.sh` is a separate, offline regression test for the Redis
+leader probe the "Main topology" check below runs inside a main pod (see
+[What it covers](#what-it-covers)). It extracts the probe's exact JS from
+`smoke-test.sh`'s heredoc, so it tracks the real code instead of a copy that
+could silently drift from it, and drives it against a small fake RESP2
+server on `127.0.0.1` covering every response and configuration path: a
+present key (plain, and with `AUTH`/`SELECT` accepted), an empty key, a key
+value with unsafe characters, `AUTH` and `SELECT` rejected, a malformed
+reply, a TLS handshake against a plaintext listener, a refused connection,
+and the `*_FILE`/cluster-mode config short-circuits. No `kubectl`, no live
+Redis, no credentials; needs `node` on `PATH`. CI runs every
+`tests/scripts/test-*.sh` in the `chart-render` job, and `task
+script-tests` runs the same loop locally.
+
 ## Version-currency reports (`check-version-drift.sh`, `check-helm-chart-coverage.sh`, `chart-values-diff.sh`)
 
 Report-only; none of these three write or bump a pin. See
@@ -165,7 +181,7 @@ Requires `helm` and `python3` on `PATH`. No Google Cloud credentials.
 | Namespace exists | The configured namespace is present |
 | Main / worker / webhook-processor pod health | Each deployment is at the expected ready replica count |
 | Task runner sidecar (workers) | Runner sidecar is present on worker pods and connected to the broker |
-| Main topology | Detects single-main vs multi-main from the chart-rendered `N8N_MULTI_MAIN_SETUP_ENABLED` entry on the `n8n-main` Deployment spec. Multi-main: the flag is `true` in the pod and leadership activity shows in main logs. Single-main: the flag is off (or staged by `n8n_main_leader_election_enabled`), the main HPA is 1/1 (or 1 replica without a module HPA), the strategy is `Recreate`, and no main PDB exists (the chart renders none at one replica) |
+| Main topology | Detects single-main vs multi-main from the chart-rendered `N8N_MULTI_MAIN_SETUP_ENABLED` entry on the `n8n-main` Deployment spec. Multi-main: the flag is `true` in the pod, and n8n's leader key (`<prefix>:main_instance_leader`) is read from Redis inside a main pod with `kubectl exec` and the `node` binary n8n runs on (the password never reaches your machine or the output), since the "Leader is now this instance" log line is logged once, at takeover, and scrolls out of any `--tail` window on a long-running deployment. Single-main: the flag is off (or staged by `n8n_main_leader_election_enabled`), the main HPA is 1/1 (or 1 replica without a module HPA), the strategy is `Recreate`, and no main PDB exists (the chart renders none at one replica) |
 | Autoscalers | KEDA `ScaledObject` (workers, queue-depth) and HPAs (main, webhook-processor) |
 | Redis connectivity | Worker pods see `QUEUE_BULL_REDIS_HOST` and queue-related log activity |
 | HTTPS reachability | `/healthz` returns HTTP 200 over the ALB hostname |

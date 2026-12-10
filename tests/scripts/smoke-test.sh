@@ -446,6 +446,183 @@ else
   info "Set n8n_task_runners_enabled = true in terraform.tfvars and re-apply"
 fi
 
+# Multi-main leader probe (ports terraform-aws-n8n#221). n8n keeps the
+# current leader in one Redis key, "<N8N_REDIS_KEY_PREFIX>:main_instance_leader"
+# (prefix default "n8n"), holding the leader's host ID with a 10s TTL the
+# leader renews every 3s. A "Leader is now this instance" log line is logged
+# once, at takeover, so it scrolls out of any --tail window on a
+# long-running deployment and never appears at all above n8n_log_level=info
+# or with n8n_log_output="file"; reading the Redis key avoids both.
+#
+# Redis is not reachable from where this script runs, so the probe runs
+# inside the n8n-main container with the node binary n8n itself runs on, and
+# reads the same QUEUE_BULL_REDIS_* settings n8n reads. The password is read
+# from the container's env inside the pod and never reaches the machine
+# running this script or its output. Certificate verification is always on
+# for a TLS connection, and a TLS failure never falls back to plaintext.
+# Cluster mode and *_FILE settings are reported as unverified.
+#
+# It prints exactly one line: "ok <host ID>", "ok-hidden" (key present,
+# value not safe to print), "empty" (key missing or an empty string), or
+# "unverified <category>".
+read -r -d '' LEADER_PROBE_JS <<'JS' || true
+const net = require("net");
+const tls = require("tls");
+const env = process.env;
+let done = false;
+let sock = null;
+function finish(line) {
+  if (done) return;
+  done = true;
+  if (sock) sock.destroy();
+  process.stdout.write(line + "\n", () => process.exit(0));
+}
+setTimeout(() => finish("unverified timeout"), 5000);
+// n8n's own parsing (packages/@n8n/config/src/decorators.ts, normalizeEnvValue):
+// strings, including the password, are trimmed and lose one pair of
+// surrounding quotes; a blank or non-numeric number keeps the default; a
+// boolean is true only for "true" or "1". Matching it sends Redis the same
+// password n8n sends.
+const str = (name, def) => (name in env ? String(env[name]).trim().replace(/^(['"])(.*)\1$/, "$2") : def);
+const num = (name, def) => {
+  if (!(name in env) || str(name, "").trim() === "") return def;
+  const n = Number(env[name]);
+  return Number.isNaN(n) ? def : n;
+};
+const bool = (name) => ["true", "1"].includes(String(env[name] ?? "").toLowerCase());
+if (Object.keys(env).some((k) => /^(QUEUE_BULL_REDIS_|N8N_REDIS_KEY_PREFIX).*_FILE$/.test(k) && env[k])) {
+  finish("unverified file-config");
+} else if (str("QUEUE_BULL_REDIS_CLUSTER_NODES", "").split(",").some((n) => n.trim() !== "")) {
+  finish("unverified cluster-mode");
+} else {
+  probe();
+}
+function probe() {
+  const host = str("QUEUE_BULL_REDIS_HOST", "localhost");
+  const port = num("QUEUE_BULL_REDIS_PORT", 6379);
+  const db = num("QUEUE_BULL_REDIS_DB", 0);
+  const user = str("QUEUE_BULL_REDIS_USERNAME", "");
+  const pass = str("QUEUE_BULL_REDIS_PASSWORD", "");
+  const sni = str("QUEUE_BULL_REDIS_TLS_SERVERNAME", "");
+  const key = str("N8N_REDIS_KEY_PREFIX", "n8n") + ":main_instance_leader";
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isInteger(db) || db < 0) {
+    return finish("unverified config-invalid");
+  }
+  const useTls = bool("QUEUE_BULL_REDIS_TLS");
+  const steps = [];
+  if (pass) steps.push({ cmd: user ? ["AUTH", user, pass] : ["AUTH", pass], fail: "auth-denied" });
+  if (db !== 0) steps.push({ cmd: ["SELECT", String(db)], fail: "select-failed" });
+  steps.push({ cmd: ["GET", key], get: true });
+  let secure = !useTls;
+  let buf = Buffer.alloc(0);
+  const send = () => {
+    const args = steps[0].cmd;
+    let out = "*" + args.length + "\r\n";
+    for (const a of args) out += "$" + Buffer.byteLength(a) + "\r\n" + a + "\r\n";
+    sock.write(out);
+  };
+  const parse = () => {
+    const eol = buf.indexOf("\r\n");
+    if (eol < 0) return null;
+    const type = String.fromCharCode(buf[0]);
+    const head = buf.subarray(1, eol).toString("latin1");
+    if (type === "+" || type === "-" || type === ":") return { type, text: head, size: eol + 2 };
+    if (type !== "$" || !/^(-1|0|[1-9][0-9]*)$/.test(head)) return { type: "?", size: eol + 2 };
+    const len = Number(head);
+    if (len === -1) return { type: "nil", size: eol + 2 };
+    if (buf.length < eol + 2 + len + 2) return null;
+    if (buf.subarray(eol + 2 + len, eol + 4 + len).toString("latin1") !== "\r\n") return { type: "?", size: 0 };
+    return { type: "$", text: buf.subarray(eol + 2, eol + 2 + len).toString("utf8"), size: eol + 4 + len };
+  };
+  const onData = (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    if (buf.length > 65536) return finish("unverified unexpected-reply");
+    const r = parse();
+    if (!r) return;
+    buf = buf.subarray(r.size);
+    const step = steps.shift();
+    if (r.type === "-" && /^(NOAUTH|WRONGPASS|NOPERM)/.test(r.text)) return finish("unverified auth-denied");
+    if (step.get) {
+      if (r.type === "nil" || (r.type === "$" && r.text === "")) return finish("empty");
+      if (r.type === "$") return finish(/^[A-Za-z0-9._-]{1,253}$/.test(r.text) ? "ok " + r.text : "ok-hidden");
+      return finish("unverified unexpected-reply");
+    }
+    if (r.type === "+" && r.text === "OK") return send();
+    return finish("unverified " + (r.type === "-" ? step.fail : "unexpected-reply"));
+  };
+  const opts = { host, port };
+  if (useTls) {
+    if (sni) opts.servername = sni;
+    opts.rejectUnauthorized = true;
+    sock = tls.connect(opts, () => { secure = true; send(); });
+  } else {
+    sock = net.connect(opts, send);
+  }
+  sock.on("data", onData);
+  sock.on("error", (err) => {
+    const network = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT"];
+    finish("unverified " + (network.includes(err.code) || secure ? "connect-failed" : "tls-failed"));
+  });
+  sock.on("close", () => finish("unverified connection-closed"));
+}
+JS
+
+# Reads the leader key through the probe above, from inside the given main
+# pod. An empty key is re-read up to 3 times, 5s apart: a leader that dies
+# without clearing the key leaves it vacant until the 10s TTL runs out and a
+# follower's next 3s check takes over. Anything unverified is reported at
+# once, since an auth, TLS or exec error does not clear up within seconds.
+check_leader_key() {
+  local pod="$1" result="" attempt
+  for attempt in 1 2 3; do
+    if ! result=$(kubectl exec "$pod" -n "$NAMESPACE" -c n8n-main \
+        -- node -e "$LEADER_PROBE_JS" 2>/dev/null); then
+      result="unverified exec-failed"
+    fi
+    [[ "$result" == "empty" ]] || break
+    [[ "$attempt" -lt 3 ]] && sleep 5
+  done
+
+  local hint="Past role changes per main pod: kubectl logs -n $NAMESPACE -l app.kubernetes.io/component=main -c n8n-main --tail=-1 --prefix | grep -E 'Leader is now this instance|This is now a follower instance'"
+  local safe_value='^ok [A-Za-z0-9._-]{1,253}$'
+  if [[ "$result" =~ $safe_value ]]; then
+    local value="${result#ok }" main_pods mp matched=""
+    pass "Leader key present in Redis (<prefix>:main_instance_leader)"
+    # n8n's host ID is "main-<hostname>", and the hostname is the pod name.
+    # A failed pod listing must not read as "no current main pod matches".
+    if ! main_pods=$(kubectl get pods -n "$NAMESPACE" -l "app.kubernetes.io/component=main" \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null); then
+      info "Leader host ID '$value' (could not list main pods to map it to a pod)"
+      return
+    fi
+    for mp in $main_pods; do
+      [[ "$value" == "main-$mp" ]] && matched="$mp"
+    done
+    if [[ -n "$matched" ]]; then
+      info "Leader: pod $matched"
+    else
+      info "Leader host ID '$value' does not match a current main pod name"
+    fi
+  elif [[ "$result" == "ok-hidden" || "$result" == "ok "* ]]; then
+    pass "Leader key present in Redis (<prefix>:main_instance_leader; value not shown: unexpected characters)"
+  elif [[ "$result" == "empty" ]]; then
+    warn "No leader key observed in Redis over ~10s"
+    info "$hint"
+  elif [[ "$result" =~ ^unverified\ [a-z-]+$ ]]; then
+    local category="${result#unverified }"
+    warn "Leader unverified ($category): could not read the leader key from $pod"
+    case "$category" in
+      cluster-mode) info "QUEUE_BULL_REDIS_CLUSTER_NODES is set; this check reads a single Redis node only" ;;
+      file-config)  info "A QUEUE_BULL_REDIS_*_FILE or N8N_REDIS_KEY_PREFIX_FILE setting is in use; this check reads plain env values only" ;;
+      exec-failed)  info "kubectl exec into $pod failed (RBAC, or node not runnable in the n8n-main container)" ;;
+    esac
+    info "$hint"
+  else
+    warn "Leader unverified (unexpected-output): could not read the leader key from $pod"
+    info "$hint"
+  fi
+}
+
 # ── Main topology ─────────────────────────────────────────────────────────────
 
 header "Main Topology"
@@ -575,14 +752,12 @@ elif [[ -n "$main_pod" ]]; then
     info "Expected when main replica count > 1"
   fi
 
-  leader_log=$(kubectl logs "$main_pod" -n "$NAMESPACE" -c n8n-main --tail=100 2>/dev/null \
-    | grep -iE "leader|leadership" | tail -3 || true)
-  if [[ -n "$leader_log" ]]; then
-    pass "Leader election activity found in logs"
-    while IFS= read -r line; do info "$line"; done <<< "$leader_log"
-  else
-    info "No leadership log lines yet, normal if recently started"
-  fi
+  # The leader is read from Redis, not from logs (ports terraform-aws-n8n#221):
+  # n8n logs "Leader is now this instance" once, at takeover, so on a
+  # long-running deployment the line had scrolled out of any --tail window,
+  # and n8n_log_level above info or n8n_log_output = "file" hid it entirely.
+  # See LEADER_PROBE_JS above.
+  check_leader_key "$main_pod"
 else
   warn "No running main pod found to check leader election"
 fi
