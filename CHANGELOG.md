@@ -14,7 +14,7 @@ this project adheres to the stability contract in
   and never calls the Kubernetes API, so no `kubernetes`, `helm` or `kubectl`
   provider needs configuring; you install KEDA and n8n with your own tooling
   (Helm, Argo CD, Flux). The Helm values move verbatim into one local read by
-  the release and by new sensitive outputs `n8n_helm_values`,
+  the release and by the new sensitive output `n8n_helm_values`, next to
   `n8n_chart_repository` and `n8n_chart_version`; the release's two plan-time
   preconditions (worker-pool chart support, n8n 3.x image) are mirrored on
   `n8n_helm_values`, so they still apply with no release. The mode overrides

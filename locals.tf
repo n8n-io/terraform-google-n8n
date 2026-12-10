@@ -399,7 +399,9 @@ locals {
   # effective_encryption_key: the direct var.n8n_encryption_key when supplied,
   # else the generated random_id (n8n.tf only creates that resource when
   # manage_core_secret is true and no direct key was supplied), else null for
-  # an unread external core Secret.
+  # an unread external core Secret, and always null with
+  # create_kubernetes_resources = false (the operator owns the core Secret and
+  # the module generates no key).
   effective_encryption_key = local.manage_core_secret && var.create_kubernetes_resources ? coalesce(var.n8n_encryption_key, try(random_id.n8n_encryption_key[0].hex, null)) : null
 
   # License (D7 continued): a direct n8n_license_key wraps into a dedicated
