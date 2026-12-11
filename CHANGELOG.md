@@ -258,6 +258,12 @@ this project adheres to the stability contract in
 
 ### Fixed
 
+- The `image_pull_secrets_need_a_custom_image` check no longer warns when
+  only the task-runner image is private (`n8n_task_runners_enabled = true`
+  with `n8n_task_runner_image_repository` set). Following the old warning
+  and clearing `n8n_image_pull_secrets` broke the runner sidecar's image
+  pulls. (#72)
+
 - `examples/split-ingress`: `terraform destroy` no longer fails on the first
   run with `resourceInUseByAnotherResource` for the proxy-only subnet.
   Terraform now creates the proxy-only subnet before the private Ingress and

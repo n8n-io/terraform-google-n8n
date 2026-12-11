@@ -1327,14 +1327,18 @@ check "execution_data_s3_requires_n8n_2_27" {
 
 # Image pull Secrets attached with nothing that needs them: both the chart's
 # stock image and, with task runners on, its stock runner image are public and
-# need no credentials, so the secrets are attached and never used. The cost is
-# not zero: setting n8n_image_pull_secrets moves ownership of the
-# ServiceAccount from the chart to the module (see
-# local.n8n_manages_service_account).
+# need no credentials, so the secrets are attached and never used. A custom
+# runner image (n8n_task_runner_image_repository, task runners on) counts as a
+# consumer even when the app image is stock. The cost is not zero: setting
+# n8n_image_pull_secrets moves ownership of the ServiceAccount from the chart
+# to the module (see local.n8n_manages_service_account).
 check "image_pull_secrets_need_a_custom_image" {
   assert {
-    condition     = length(var.n8n_image_pull_secrets) > 0 ? var.n8n_image_repository != null : true
-    error_message = "n8n_image_pull_secrets is set but n8n_image_repository is null, so every image the pods pull comes from a public registry. Neither needs credentials, so the secrets are attached and never used. The cost is not zero: setting this input moves ownership of the ServiceAccount from the chart to the module. Clear it to hand the account back, or set n8n_image_repository to the private image these credentials are for."
+    condition = length(var.n8n_image_pull_secrets) > 0 ? (
+      var.n8n_image_repository != null ||
+      (var.n8n_task_runners_enabled && var.n8n_task_runner_image_repository != null)
+    ) : true
+    error_message = "n8n_image_pull_secrets is set but neither n8n_image_repository nor (with n8n_task_runners_enabled) n8n_task_runner_image_repository is set, so every image the pods pull comes from a public registry. Neither needs credentials, so the secrets are attached and never used. The cost is not zero: setting this input moves ownership of the ServiceAccount from the chart to the module. Clear it to hand the account back, or set n8n_image_repository or n8n_task_runner_image_repository to the private image these credentials are for."
   }
 }
 
