@@ -70,6 +70,8 @@ release channel rather than pinning a Kubernetes minor directly:
 | tflint (`TFLINT_VERSION`) | `v0.64.0` | Minor-required: re-run `tflint --init` and the full target matrix; a new ruleset version can add a rule that fails a previously-clean target |
 | checkov (`bridgecrewio/checkov-action` ref) | `v12.3126.0` (bundles checkov `3.3.20`) | Verification-required: re-run the curated baseline (`tests/scripts/check-checkov.sh`, both passes) and update the referenced verification report if the finding set changes |
 | terraform-docs (`TERRAFORM_DOCS_VERSION`) | `v0.24.0` | Patch-safe; re-run `terraform-docs --output-check .` at every target after bumping, since output formatting can shift |
+| markdownlint-cli2 (`MARKDOWNLINT_VERSION`) | `0.23.2` | Minor-required: re-run `markdownlint-cli2` on the linted files; a new release can add or tighten a rule |
+| Helm CLI (`HELM_VERSION`, `chart-render` and `helm-render` jobs) | `v4.3.0` | Minor-required: re-run `tests/scripts/check-n8n-chart.sh` and `tests/scripts/check-helm-render.sh`; bump both jobs' pins together |
 
 ## Keeping this table honest
 
@@ -81,11 +83,21 @@ constraint admits the latest release, not that the lock file or any caller
 uses it. A constraint the script cannot evaluate (for example a prerelease
 constraint) is reported as `ERROR` and makes the script exit 2, like a
 failed lookup; prerelease registry releases are skipped, not reported. The
-chart pins are exact, so any newer chart release is drift. It does not yet
-check the CI toolchain pins
-(`TF_VERSION`, `TFLINT_VERSION`, the checkov action ref,
-`TERRAFORM_DOCS_VERSION`); compare those against their upstream releases by
-hand. It is not a CI gate by
+chart pins are exact, so any newer chart release is drift. The CI toolchain
+pins (`TF_VERSION`, `TFLINT_VERSION`, `TERRAFORM_DOCS_VERSION`,
+`MARKDOWNLINT_VERSION`, `HELM_VERSION`, the `bridgecrewio/checkov-action`
+ref) are exact too. `TF_VERSION`, `TFLINT_VERSION`, `TERRAFORM_DOCS_VERSION`
+and `HELM_VERSION` are compared against their repositories' latest GitHub
+release, and `MARKDOWNLINT_VERSION` against the npm registry, where CI
+installs it (the project publishes no GitHub Releases). The GitHub lookups
+send `GH_TOKEN` (else `GITHUB_TOKEN`) when set, on curl's standard input and
+to `api.github.com` only. A non-200 response prints its HTTP status to stderr (`HTTP none`
+for a failed transfer), which the weekly workflow captures into the tracking
+issue. `HELM_VERSION` is set in two jobs; if they differ the script reports
+an `ERROR` instead of picking one. The checkov action ref is compared
+against the action's highest `vX.Y.Z` tag (`git ls-remote`; the action no
+longer publishes GitHub Releases).
+It is not a CI gate by
 default (see the weekly `version-drift.yml` workflow); a stale entry here is
 still possible between its runs. When you bump a pin by hand, update this
 table in the same change.
