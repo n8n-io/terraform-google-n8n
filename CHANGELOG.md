@@ -109,6 +109,22 @@ this project adheres to the stability contract in
 
 ### Changed
 
+- **Breaking: `postgres_version` now defaults to `POSTGRES_18` (was
+  `POSTGRES_16`;
+  [#71](https://github.com/n8n-io/terraform-google-n8n/issues/71)).** n8n
+  3.x, the default since chart `2.0.0`, logs that PostgreSQL 16 is outside
+  its supported range. 18 matches `terraform-aws-n8n`. The google provider
+  sends a `database_version` change as an in-place update, so an existing
+  module-managed instance (`create_postgres_instance = true`) that never set
+  `postgres_version` would get Cloud SQL's in-place major version upgrade on
+  its next apply, with downtime. Pin `postgres_version = "POSTGRES_16"` in
+  the `module "n8n"` block before upgrading the module, and upgrade
+  deliberately later. External databases (`create_postgres_instance =
+  false`) are not affected. A restore or clone from a `POSTGRES_16` source
+  instance now needs `postgres_version = "POSTGRES_16"` too, or the plan
+  fails on the existing version-match precondition. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
+
 - `kubernetes_namespace.n8n`'s delete timeout is now 10 minutes (was 2).
   GKE removes load-balancer backend objects while the namespace terminates,
   which can take longer than 2 minutes. `terraform destroy` uses the

@@ -465,3 +465,21 @@ Re-check every ownership switch in your `terraform.tfvars` against the
 run `terraform plan -destroy` again before confirming a real destroy. Do not
 proceed with a destroy that would touch a resource you did not expect
 Terraform to manage.
+
+## n8n logs `Postgres 16 is outside the supported range`
+
+**Symptom**
+
+Every n8n pod logs, at startup:
+
+```text
+Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
+```
+
+**Cause**
+
+n8n 3.x (the default since chart `2.0.0`) supports PostgreSQL 17 and newer. The database still runs PostgreSQL 16, either because the deployment was created on this module's earlier `POSTGRES_16` default and pins it, or because an external database (`create_postgres_instance = false`) runs 16. n8n keeps working; the warning is advisory.
+
+**Fix**
+
+Upgrade the database to 17 or newer. For a module-managed instance, raise `postgres_version` after reading [Moving to the PostgreSQL 18 default](./upgrading-n8n.md#moving-to-the-postgresql-18-default): Cloud SQL runs an in-place major version upgrade with downtime and has no in-place downgrade. For an external database, upgrade it with your own tooling.

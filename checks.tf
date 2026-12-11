@@ -100,7 +100,7 @@ check "gke_kms_ignored_when_existing" {
 check "postgres_tuning_ignored_when_external" {
   assert {
     condition = var.create_postgres_instance || (
-      var.postgres_version == "POSTGRES_16" &&
+      var.postgres_version == "POSTGRES_18" &&
       var.postgres_edition == "ENTERPRISE" &&
       var.postgres_machine_type == "db-g1-small" &&
       var.postgres_availability_type == "REGIONAL" &&
