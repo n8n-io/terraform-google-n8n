@@ -257,6 +257,242 @@ run "exclusion_bad_end_time_rejected" {
   ]
 }
 
+# ── Timestamps must be UTC (Z) ──────────────────────────────────────────────
+# GKE returns UTC, so an offset would cause a permanent diff (provider docs).
+
+run "recurring_window_offset_timestamp_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00+02:00"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+  }
+
+  expect_failures = [
+    var.gke_maintenance_recurring_window,
+  ]
+}
+
+run "exclusion_offset_timestamp_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "2026-12-20T00:00:00Z"
+        end_time   = "2027-01-05T00:00:00-05:00"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+# ── end_time must be after start_time ───────────────────────────────────────
+
+run "recurring_window_end_not_after_start_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T04:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+  }
+
+  expect_failures = [
+    var.gke_maintenance_recurring_window,
+  ]
+}
+
+run "exclusion_end_before_start_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "2027-01-05T00:00:00Z"
+        end_time   = "2026-12-20T00:00:00Z"
+        scope      = "NO_MINOR_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+# ── GKE exclusion limits and unique names ───────────────────────────────────
+
+run "duplicate_exclusion_names_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze"
+        start_time = "2026-12-20T00:00:00Z"
+        end_time   = "2026-12-27T00:00:00Z"
+      },
+      {
+        name       = "freeze"
+        start_time = "2027-03-01T00:00:00Z"
+        end_time   = "2027-03-08T00:00:00Z"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+run "more_than_three_no_upgrades_exclusions_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    # scope omitted: every entry defaults to NO_UPGRADES.
+    gke_maintenance_exclusions = [
+      { name = "q1", start_time = "2027-01-04T00:00:00Z", end_time = "2027-01-06T00:00:00Z" },
+      { name = "q2", start_time = "2027-04-05T00:00:00Z", end_time = "2027-04-07T00:00:00Z" },
+      { name = "q3", start_time = "2027-07-05T00:00:00Z", end_time = "2027-07-07T00:00:00Z" },
+      { name = "q4", start_time = "2027-10-04T00:00:00Z", end_time = "2027-10-06T00:00:00Z" },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+run "three_no_upgrades_exclusions_accepted" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      { name = "q1", start_time = "2027-01-04T00:00:00Z", end_time = "2027-01-06T00:00:00Z" },
+      { name = "q2", start_time = "2027-04-05T00:00:00Z", end_time = "2027-04-07T00:00:00Z" },
+      { name = "q3", start_time = "2027-07-05T00:00:00Z", end_time = "2027-07-07T00:00:00Z" },
+      { name = "minor-hold", start_time = "2027-01-04T00:00:00Z", end_time = "2027-05-01T00:00:00Z", scope = "NO_MINOR_UPGRADES" },
+    ]
+  }
+
+  assert {
+    condition     = length(google_container_cluster.n8n[0].maintenance_policy[0].maintenance_exclusion) == 4
+    error_message = "three NO_UPGRADES exclusions plus a NO_MINOR_UPGRADES exclusion should all render"
+  }
+}
+
+run "no_upgrades_exclusion_longer_than_90_days_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "long-freeze"
+        start_time = "2027-01-01T00:00:00Z"
+        end_time   = "2027-04-01T00:00:01Z"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
+# Exactly 90 days is allowed, including with fractional seconds (timeadd
+# drops them, so the rule must not add to start_time).
+run "no_upgrades_exclusion_of_exactly_90_days_accepted" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      {
+        name       = "freeze-90d"
+        start_time = "2027-01-01T00:00:00.500Z"
+        end_time   = "2027-04-01T00:00:00.500Z"
+        scope      = "NO_UPGRADES"
+      },
+    ]
+  }
+
+  assert {
+    condition     = length(google_container_cluster.n8n[0].maintenance_policy[0].maintenance_exclusion) == 1
+    error_message = "a NO_UPGRADES exclusion of exactly 90 days should be accepted"
+  }
+}
+
+run "more_than_twenty_exclusions_rejected" {
+  command = plan
+
+  variables {
+    gke_maintenance_recurring_window = {
+      start_time = "2026-01-03T00:00:00Z"
+      end_time   = "2026-01-03T04:00:00Z"
+      recurrence = "FREQ=WEEKLY;BYDAY=SA"
+    }
+    gke_maintenance_exclusions = [
+      for i in range(21) : {
+        name       = "hold-${i}"
+        start_time = "2027-01-04T00:00:00Z"
+        end_time   = "2027-01-06T00:00:00Z"
+        scope      = "NO_MINOR_UPGRADES"
+      }
+    ]
+  }
+
+  expect_failures = [
+    var.gke_maintenance_exclusions,
+  ]
+}
+
 # ── gke_release_channel validation ──────────────────────────────────────────
 
 run "unspecified_channel_rejected" {
@@ -320,6 +556,45 @@ run "min_master_version_minor_only_accepted" {
   assert {
     condition     = google_container_cluster.n8n[0].min_master_version == "1.34"
     error_message = "a minor-only version like 1.34 should be accepted"
+  }
+}
+
+run "min_master_version_null_accepted" {
+  command = plan
+
+  variables {
+    gke_min_master_version = null
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].min_master_version == null
+    error_message = "an explicit null should still plan and leave min_master_version unset"
+  }
+}
+
+run "min_master_version_latest_alias_accepted" {
+  command = plan
+
+  variables {
+    gke_min_master_version = "latest"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].min_master_version == "latest"
+    error_message = "GKE's \"latest\" alias should pass through"
+  }
+}
+
+run "min_master_version_default_alias_accepted" {
+  command = plan
+
+  variables {
+    gke_min_master_version = "-"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].min_master_version == "-"
+    error_message = "GKE's \"-\" alias should pass through"
   }
 }
 

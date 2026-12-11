@@ -233,9 +233,14 @@ or any auto-upgrade setting.
 - `gcloud container get-server-config --region=<gcp_region> --format='yaml(channels)'`
   lists each channel's currently offered version range, so you can see
   whether the cluster's minor is near a channel's upper bound.
-- GKE also logs upgrade events to Cloud Logging (filter
-  `resource.type="k8s_cluster" jsonPayload.type="UpgradeEvent"`) ahead of an
-  automatic upgrade, and the
+- GKE writes
+  [cluster notifications](https://cloud.google.com/kubernetes-engine/docs/concepts/cluster-notifications)
+  to Cloud Logging. Filter on
+  `jsonPayload.@type="type.googleapis.com/google.container.v1beta1.UpgradeAvailableEvent"`
+  to see when a new version becomes available on the cluster's channel. This
+  is notice that a version exists, not the time GKE will upgrade this
+  cluster. `UpgradeEvent` is sent only when an upgrade starts.
+- The
   [release schedule](https://cloud.google.com/kubernetes-engine/docs/release-schedule)
   shows each channel's planned availability and end-of-support dates for a
   given minor.
@@ -251,6 +256,21 @@ freeze, a migration). A `scope = "NO_MINOR_UPGRADES"` or
 minor in place without pinning `gke_min_master_version`. Both are ignored
 when `create_gke = false`; configure maintenance on the existing cluster
 out of band instead.
+
+Timestamps must be UTC and end in `Z`, and each `end_time` must be after
+its `start_time`. GKE allows at most 20 exclusions per cluster, at most 3 of
+them with scope `"NO_UPGRADES"` (the default when `scope` is omitted), and
+each `"NO_UPGRADES"` exclusion may last at most 90 days. The module checks
+these limits at plan time.
+
+**Removing exclusions:** set `gke_maintenance_exclusions = []` while
+`gke_maintenance_recurring_window` is still set, apply, and confirm GKE no
+longer lists them (`gcloud container clusters describe <cluster>
+--region=<gcp_region> --format='yaml(maintenancePolicy)'`). Only then clear
+the window. If you clear both in the same apply, the module drops the whole
+`maintenance_policy` block, and the google provider then sends the
+cluster's existing exclusions back to GKE, so they stay in force until
+their `end_time`.
 
 **Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
 extended support) ends, the upgrade becomes mandatory: GKE force-upgrades

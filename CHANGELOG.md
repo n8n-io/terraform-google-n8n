@@ -117,6 +117,13 @@ this project adheres to the stability contract in
   = true`); with `create_gke = false` the inputs are ignored, with the
   existing `gke_tuning_ignored_when_existing` check now also warning on
   these two when set alongside a customer-managed cluster.
+  Timestamps must be UTC (ending in `Z`) with `end_time` after `start_time`.
+  Exclusion names must be unique, and GKE's limits are checked at plan time:
+  at most 20 exclusions, at most 3 with scope `"NO_UPGRADES"` (the default),
+  and at most 90 days for each `"NO_UPGRADES"` exclusion. To remove
+  exclusions, set `gke_maintenance_exclusions = []` and apply before you
+  clear the window: clearing both in one apply leaves the cluster's existing
+  exclusions in place.
   See "Seeing and delaying an upcoming GKE upgrade" in
   `docs/troubleshooting.md`. Closes n8n-io/terraform-google-n8n#60.
 
@@ -156,16 +163,18 @@ this project adheres to the stability contract in
   relying on `"UNSPECIFIED"` to pin a version must pick a channel and use
   `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
   `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it in place instead. `EXTENDED` is
-  now documented: it adds a per-cluster fee and keeps minor upgrades through
-  extended support, about 10 months past standard support. This and the
+  now documented: it keeps a minor through extended support, about 10
+  months past standard support, and adds a per-cluster fee while the
+  cluster's minor is in that extended support period. This and the
   `gke_min_master_version`, maintenance-window, and exclusion validations
   below apply only when the module manages the cluster (`create_gke =
   true`); with `create_gke = false` these inputs are ignored, and
   `gke_tuning_ignored_when_existing` warns instead of a hard plan error.
 
-- `gke_min_master_version` now validates at plan time: it must be empty, or
-  a version like `"1.34"` or `"1.34.5-gke.1234"`, instead of failing only at
-  apply against the GKE API.
+- `gke_min_master_version` now validates at plan time: it must be empty,
+  `null`, GKE's `"latest"` or `"-"` alias, or a version like `"1.34"` or
+  `"1.34.5-gke.1234"`. Malformed values, which would fail at apply against
+  the GKE API, are now rejected at plan time.
 
 - `keda_chart_version` and `n8n_chart_version`'s descriptions now note that
   GKE moves the cluster's Kubernetes minor on `gke_release_channel`'s own
