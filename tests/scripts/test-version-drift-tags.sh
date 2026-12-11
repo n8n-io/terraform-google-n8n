@@ -85,7 +85,7 @@ assert_latest_v() {
   actual="$(printf '%s\n' "$2" | latest_v_tag 2>/dev/null)" || rc=$?
   if [ -z "$3" ]; then
     if [ "$rc" -ne 0 ] && [ -z "$actual" ]; then pass "$1"; else fail "$1: expected failure, got rc=${rc} '${actual}'"; fi
-  elif [ "$actual" = "$3" ]; then
+  elif [ "$rc" -eq 0 ] && [ "$actual" = "$3" ]; then
     pass "$1"
   else
     fail "$1: expected '$3', got '${actual}'"
@@ -101,23 +101,24 @@ assert_latest_v "unprefixed tags are accepted and printed as written" \
 assert_latest_v "major-only tags fail cleanly" $'v12\nv10' ""
 
 # ── api_get / github_latest_release, against a stub curl ───────────────────
-# The stub records its arguments (one per line) and stdin, prints STUB_BODY
-# plus "\n<STUB_CODE>" when asked for -w '\n%{http_code}' (as real curl
+# The stub records its arguments (one per line) and stdin, writes STUB_BODY
+# to the -o file, prints STUB_CODE for -w '%{http_code}' (as real curl
 # does), and exits STUB_RC. A shell function shadows the real curl for every
 # call below, including inside $(...). lookup() runs a helper in a subshell
 # with GH_TOKEN/GITHUB_TOKEN set only from TEST_GH_TOKEN/TEST_GITHUB_TOKEN,
 # so a token in the caller's environment cannot leak in.
 STUB_DIR="$(mktemp -d)"
 curl() {
-  local prev="" a want_code=0
+  local prev="" a want_code=0 out=""
   printf '%s\n' "$@" >"$STUB_DIR/argv"
   cat >"$STUB_DIR/stdin"
   for a in "$@"; do
-    if [ "$prev" = "-w" ] && [ "$a" = '\n%{http_code}' ]; then want_code=1; fi
+    if [ "$prev" = "-w" ] && [ "$a" = '%{http_code}' ]; then want_code=1; fi
+    if [ "$prev" = "-o" ]; then out="$a"; fi
     prev="$a"
   done
-  printf '%s' "${STUB_BODY:-}"
-  [ "$want_code" -eq 1 ] && printf '\n%s' "${STUB_CODE:-200}"
+  [ -n "$out" ] && printf '%s' "${STUB_BODY:-}" >"$out"
+  [ "$want_code" -eq 1 ] && printf '%s' "${STUB_CODE:-200}"
   return "${STUB_RC:-0}"
 }
 lookup() {
