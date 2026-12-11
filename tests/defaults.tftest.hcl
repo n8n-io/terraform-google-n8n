@@ -55,8 +55,8 @@ run "defaults_produce_valid_plan" {
   }
 
   assert {
-    condition     = google_container_cluster.n8n[0].release_channel[0].channel == "REGULAR"
-    error_message = "gke_release_channel should default to REGULAR"
+    condition     = google_container_cluster.n8n[0].release_channel[0].channel == "STABLE"
+    error_message = "gke_release_channel should default to STABLE"
   }
 
   # Workload Identity pool must be the project's fixed <project>.svc.id.goog

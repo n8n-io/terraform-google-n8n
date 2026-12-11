@@ -58,8 +58,9 @@ release channel rather than pinning a Kubernetes minor directly:
 
 | Setting | Default | Tier to bump |
 | --- | --- | --- |
-| `gke_release_channel` | `REGULAR` | Verification-required: switching channel changes which Kubernetes minors GKE auto-upgrades the cluster through |
-| `gke_min_master_version` | `""` (channel decides) | Verification-required if set to a specific minor: confirm the channel still offers it |
+| `gke_release_channel` | `STABLE` | Verification-required: switching channel changes which Kubernetes minors GKE auto-upgrades the cluster through. `EXTENDED` gives a minor about 10 more months of security patches past standard support, and adds a per-cluster fee while the cluster's minor is in that extended support period. GKE starts moving clusters to the next minor about 2 months before extended support ends, unless a maintenance exclusion holds the minor until the end date. |
+| `gke_min_master_version` | `""` (channel decides) | Verification-required if set to a specific minor: confirm the channel still offers it. `null`, `"latest"`, and `"-"` are also accepted. |
+| `gke_maintenance_recurring_window` / `gke_maintenance_exclusions` | `null` / `[]` (no restriction) | Not a version pin. The recurring window confines non-emergency maintenance to a set time. Exclusions, which require the window, hold upgrades back for a limited period: `NO_MINOR_UPGRADES` holds the minor until at most its end of support, and `NO_UPGRADES` lasts at most 90 days. Once the minor's support ends, GKE forces the upgrade, and a `NO_UPGRADES` exclusion can defer that by at most 90 days. See `docs/troubleshooting.md` for delaying an upgrade past a business-critical period. |
 
 ## CI toolchain (`.github/workflows/terraform-tests.yml`)
 

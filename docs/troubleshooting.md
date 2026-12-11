@@ -210,6 +210,127 @@ See also
 [Workload Identity: pods can't reach Cloud SQL or GCS](#workload-identity-pods-cant-reach-cloud-sql-or-gcs)
 above for the general annotation/ServiceAccount-mismatch case.
 
+## Seeing and delaying an upcoming GKE upgrade
+
+**Symptom**
+
+A node-pool or control-plane upgrade lands during business hours: node
+upgrades surge and drain pods, which restarts n8n's main, worker, and
+webhook-processor pods.
+
+**Cause**
+
+`gke_release_channel` (default `STABLE`) puts the cluster on Google's own
+upgrade cadence for that channel. GKE schedules non-emergency maintenance
+whenever it likes unless you tell it otherwise, and once a Kubernetes
+minor's support window ends GKE force-upgrades nodes regardless of channel
+or any auto-upgrade setting.
+
+**See it coming**
+
+- `gcloud container clusters describe <cluster> --region=<gcp_region> --format='value(currentMasterVersion,releaseChannel.channel)'`
+  shows the current control-plane version and channel.
+- `gcloud container get-server-config --region=<gcp_region> --format='yaml(channels)'`
+  lists each channel's currently offered version range, so you can see
+  whether the cluster's minor is near a channel's upper bound.
+- GKE writes
+  [cluster notifications](https://cloud.google.com/kubernetes-engine/docs/concepts/cluster-notifications)
+  to Cloud Logging. Filter on
+  `jsonPayload.@type="type.googleapis.com/google.container.v1beta1.UpgradeAvailableEvent"`
+  to see when a new version becomes available on the cluster's channel. This
+  is notice that a version exists, not the time GKE will upgrade this
+  cluster. `UpgradeEvent` is sent only when an upgrade starts.
+- The
+  [release schedule](https://cloud.google.com/kubernetes-engine/docs/release-schedule)
+  shows each channel's planned availability and end-of-support dates for a
+  given minor.
+
+**Fix**
+
+Set `gke_maintenance_recurring_window` to confine non-emergency maintenance
+to a window you choose (e.g. a weekly low-traffic slot). A recurring window
+is required before you can add an entry to `gke_maintenance_exclusions` to
+hold maintenance off entirely across a specific period (a release, a
+freeze, a migration). A `scope = "NO_MINOR_UPGRADES"` or
+`"NO_MINOR_OR_NODE_UPGRADES"` exclusion also holds the cluster's Kubernetes
+minor in place without pinning `gke_min_master_version`. Both are ignored
+when `create_gke = false`; configure maintenance on the existing cluster
+out of band instead.
+
+Timestamps must be UTC and end in `Z`, and each `end_time` must be after
+its `start_time`. GKE allows at most 20 exclusions per cluster, at most 3 of
+them with scope `"NO_UPGRADES"` (the default when `scope` is omitted), and
+each `"NO_UPGRADES"` exclusion may last at most 90 days. The module checks
+these limits at plan time.
+
+**Removing exclusions:** set `gke_maintenance_exclusions = []` while
+`gke_maintenance_recurring_window` is still set, apply, and confirm GKE no
+longer lists them (`gcloud container clusters describe <cluster>
+--region=<gcp_region> --format='yaml(maintenancePolicy)'`). Only then clear
+the window. If you clear both in the same apply, the module drops the whole
+`maintenance_policy` block, and the google provider then sends the
+cluster's existing exclusions back to GKE, so they stay in force until
+their `end_time`.
+
+**Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
+extended support) ends, the upgrade becomes mandatory: GKE force-upgrades
+nodes regardless of any exclusion. On `EXTENDED`, GKE also starts moving
+clusters to the next minor about 2 months before extended support ends,
+unless a `"NO_MINOR_UPGRADES"` or `"NO_MINOR_OR_NODE_UPGRADES"` exclusion
+holds the minor until the end date. A `"NO_UPGRADES"` exclusion active at
+that point can defer the forced upgrade by at most 90 days, not
+indefinitely. Plan a deliberate chart/version requalification before that
+window runs out rather than relying on the exclusion alone.
+
+## Switching `gke_release_channel` to a slower channel on an existing cluster
+
+**Symptom**
+
+You change `gke_release_channel` (e.g. from `REGULAR` to `STABLE`, this
+module's default since the breaking change in CHANGELOG.md) on a cluster
+already running a Kubernetes minor the new channel does not currently offer.
+
+**Cause / expected behavior**
+
+Per Google's documentation on
+[release channels](https://cloud.google.com/kubernetes-engine/docs/concepts/release-channels),
+moving to a slower channel is not a downgrade: GKE does not roll the
+control plane or nodes back to a version the new channel offers. Per
+[Google's guide to changing a cluster's release channel](https://cloud.google.com/kubernetes-engine/docs/how-to/release-channels),
+the switch is allowed when the control plane's *minor* version is available
+in the target channel. If the minor is not available there, GKE rejects the
+channel change.
+
+Live check (2026-12-08, `us-east4`, module-managed cluster on
+`1.36.4-gke.2377003`): the `STABLE` channel's valid versions at that moment
+listed `1.36.4-gke.2046004` but not `1.36.4-gke.2377003` (and its default was
+`1.35.8`), so the cluster's exact version was not offered on `STABLE`.
+Switching `REGULAR` to `STABLE` was still accepted by the GKE API as an
+in-place change, left the control plane and node versions unchanged, and the
+next plan showed no changes. That is the same minor with a newer patch than
+the target channel offered, which matches Google's minor-version rule. A
+cluster on a whole minor the slower channel does not offer at all was not
+exercised; for that case treat the paragraph above as Google's documented
+behavior, not something this module's tests prove.
+
+**Fix**
+
+Before switching to a slower channel, compare the `MAJOR.MINOR` part of the
+cluster's current control-plane version (`gcloud container clusters
+describe <cluster> --region=<gcp_region>
+--format='value(currentMasterVersion)'`) with the minors the target channel
+offers (`gcloud container get-server-config`, above). The exact patch does
+not need to be listed.
+
+- If the target channel offers the current minor, apply the channel change.
+  It does not change the cluster's version.
+- If it does not, GKE rejects the change. Add a
+  `gke_maintenance_exclusions` entry with `scope = "NO_MINOR_UPGRADES"` so
+  the current channel does not move the cluster to a newer minor, wait
+  until the target channel offers the cluster's minor, then switch.
+  Alternatively, keep the previous channel for now (for example
+  `gke_release_channel = "REGULAR"`).
+
 ## Referenced Secret errors (PostgreSQL, Redis, GCS HMAC, license, core, credential overwrites)
 
 **Symptom**

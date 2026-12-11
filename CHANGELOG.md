@@ -106,6 +106,31 @@ this project adheres to the stability contract in
   `examples/medium` as real callers. Chart 2.0's strict values schema means
   a retired or misspelt key now fails here instead of at apply. No change
   for callers.
+- `gke_maintenance_recurring_window` and `gke_maintenance_exclusions` confine
+  non-emergency GKE node and control-plane maintenance to a caller-chosen
+  window and/or hold it off entirely across a specific period, instead of
+  landing whenever GKE schedules it (a node-pool upgrade surges and drains
+  pods, restarting n8n's main, worker, and webhook-processor pods). Both
+  default to a shape (`null` / `[]`) that renders no `maintenance_policy`
+  block, so existing deployments see no plan change until set. These
+  validations only apply when the module manages the cluster (`create_gke
+  = true`); with `create_gke = false` the inputs are ignored, with the
+  existing `gke_tuning_ignored_when_existing` check now also warning on
+  these two when set alongside a customer-managed cluster.
+  Timestamps must be UTC (ending in `Z`) with `end_time` after `start_time`.
+  Exclusions require `gke_maintenance_recurring_window` to be set, because
+  the google provider rejects a `maintenance_policy` with exclusions but no
+  window. Exclusion names must be unique, and GKE's limits are checked at plan time:
+  at most 20 exclusions, at most 3 with scope `"NO_UPGRADES"` (the default),
+  and at most 90 days for each `"NO_UPGRADES"` exclusion. To remove
+  exclusions, set `gke_maintenance_exclusions = []` and apply before you
+  clear the window: clearing both in one apply leaves the cluster's existing
+  exclusions in place. Exclusions only delay upgrades: once a minor's
+  standard support (or, on `EXTENDED`, extended support) ends, GKE forces
+  the upgrade, and an active `"NO_UPGRADES"` exclusion can defer that by at
+  most 90 days.
+  See "Seeing and delaying an upcoming GKE upgrade" in
+  `docs/troubleshooting.md`. Closes n8n-io/terraform-google-n8n#60.
 
 ### Changed
 
@@ -117,6 +142,55 @@ this project adheres to the stability contract in
   update of the namespace that stores the new timeout. If a destroy still
   ends with `context deadline exceeded` on the namespace, re-run
   `terraform destroy`.
+
+- **Breaking:** `gke_release_channel`'s default changed from `"REGULAR"` to
+  `"STABLE"`. `STABLE` reaches a given Kubernetes minor later than
+  `REGULAR`, after `REGULAR` has already run it, leaving more time to check
+  the pinned `keda_chart_version` and `n8n_chart_version` against each minor
+  before it reaches production.
+
+  **Upgrade note:** moving to a slower channel is documented by Google as
+  not a downgrade, and GKE allows it only when the target channel offers
+  the control plane's current *minor* version; otherwise the channel change
+  is rejected. In that case, add a `"NO_MINOR_UPGRADES"` exclusion, wait
+  until `STABLE` offers the cluster's minor, then switch, or set
+  `gke_release_channel = "REGULAR"` for now. A live check on a cluster whose exact
+  version was not in `STABLE`'s valid-version list (same minor, newer patch)
+  accepted `REGULAR` to `STABLE` as an in-place change with no version
+  change; a minor the slower channel does not offer at all was not
+  exercised. See "Switching gke_release_channel to a slower channel on an
+  existing cluster" in `docs/troubleshooting.md`.
+  Callers who want to keep the previous default's upgrade timing must set
+  `gke_release_channel = "REGULAR"` explicitly before applying this version.
+
+- **Breaking:** `gke_release_channel` no longer accepts `"UNSPECIFIED"` (the
+  deprecated "no channel" option); it now validates at plan time and only
+  accepts `"RAPID"`, `"REGULAR"`, `"STABLE"`, or `"EXTENDED"`. A caller
+  relying on `"UNSPECIFIED"` to pin a version must pick a channel and use
+  `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
+  `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it for a limited period instead.
+  The hold is not indefinite: once the minor's support ends, GKE forces the
+  upgrade, and a `"NO_UPGRADES"` exclusion can defer that by at most 90
+  days. `EXTENDED` is now documented: it gives a minor about 10 more months
+  of security patches past standard support, and adds a per-cluster fee
+  while the cluster's minor is in that extended support period. GKE starts
+  moving clusters to the next minor about 2 months before extended support
+  ends, unless an exclusion holds the minor. This and the
+  `gke_min_master_version`, maintenance-window, and exclusion validations
+  below apply only when the module manages the cluster (`create_gke =
+  true`); with `create_gke = false` these inputs are ignored, and
+  `gke_tuning_ignored_when_existing` warns instead of a hard plan error.
+
+- `gke_min_master_version` now validates at plan time: it must be empty,
+  `null`, GKE's `"latest"` or `"-"` alias, or a version like `"1.34"` or
+  `"1.34.5-gke.1234"`. Malformed values, which would fail at apply against
+  the GKE API, are now rejected at plan time.
+
+- `keda_chart_version` and `n8n_chart_version`'s descriptions now note that
+  GKE moves the cluster's Kubernetes minor on `gke_release_channel`'s own
+  schedule, independent of these pins, so review them on each GKE upgrade,
+  not only when deliberately bumping the chart.
+
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's

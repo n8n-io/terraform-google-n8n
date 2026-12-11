@@ -51,6 +51,40 @@ resource "google_container_cluster" "n8n" {
   }
   min_master_version = var.gke_min_master_version != "" ? var.gke_min_master_version : null
 
+  # Both maintenance inputs default to a shape (null / []) that renders no
+  # maintenance_policy block at all, so the plan is unchanged for callers who
+  # don't set either; see gke_maintenance_recurring_window's and
+  # gke_maintenance_exclusions's descriptions in variables_gcp.tf.
+  dynamic "maintenance_policy" {
+    for_each = var.gke_maintenance_recurring_window != null || length(var.gke_maintenance_exclusions) > 0 ? [1] : []
+
+    content {
+      dynamic "recurring_window" {
+        for_each = var.gke_maintenance_recurring_window != null ? [var.gke_maintenance_recurring_window] : []
+
+        content {
+          start_time = recurring_window.value.start_time
+          end_time   = recurring_window.value.end_time
+          recurrence = recurring_window.value.recurrence
+        }
+      }
+
+      dynamic "maintenance_exclusion" {
+        for_each = var.gke_maintenance_exclusions
+
+        content {
+          exclusion_name = maintenance_exclusion.value.name
+          start_time     = maintenance_exclusion.value.start_time
+          end_time       = maintenance_exclusion.value.end_time
+
+          exclusion_options {
+            scope = maintenance_exclusion.value.scope
+          }
+        }
+      }
+    }
+  }
+
   # VPC-native (alias IPs) using the subnet's secondary ranges.
   networking_mode = "VPC_NATIVE"
   ip_allocation_policy {

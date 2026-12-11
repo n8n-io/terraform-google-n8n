@@ -324,7 +324,7 @@ variable "create_ingress" {
 # ── n8n chart ─────────────────────────────────────────────────────────────────
 
 variable "n8n_chart_version" {
-  description = "n8n Helm chart version to deploy (n8n-io/n8n-hosting charts/n8n). Must be an exact semantic version (e.g. \"2.0.0\"), not a range or floating tag, so every apply is deterministic, and chart major 2 or higher: the module sends n8n's environment through chart 2.0's env.shared/env.worker maps (helm_release.n8n), which a chart 1.x silently ignores in favor of its own pre-2.0 config.extraEnv list, so n8n would start misconfigured: every setting the module delivers through those maps would be silently dropped. This module does not support chart 1.x. The 2.0.0 release candidates (2.0.0-rc.N) are also rejected: they run n8n 2.x by default and do not render the values the stable 2.0.0 chart settled on."
+  description = "n8n Helm chart version to deploy (n8n-io/n8n-hosting charts/n8n). Must be an exact semantic version (e.g. \"2.0.0\"), not a range or floating tag, so every apply is deterministic, and chart major 2 or higher: the module sends n8n's environment through chart 2.0's env.shared/env.worker maps (helm_release.n8n), which a chart 1.x silently ignores in favor of its own pre-2.0 config.extraEnv list, so n8n would start misconfigured: every setting the module delivers through those maps would be silently dropped. This module does not support chart 1.x. The 2.0.0 release candidates (2.0.0-rc.N) are also rejected: they run n8n 2.x by default and do not render the values the stable 2.0.0 chart settled on. GKE moves the cluster's Kubernetes minor version on gke_release_channel's own schedule, independent of this pin, so re-check this version against the cluster's Kubernetes minor on each GKE upgrade, not just when you deliberately bump it."
   type        = string
   default     = "2.0.0"
 
@@ -363,7 +363,7 @@ variable "n8n_chart_repository" {
 }
 
 variable "keda_chart_version" {
-  description = "KEDA Helm chart version to deploy (kedacore/charts). Pinned so every apply installs the same operator version; bump deliberately and re-run the test suite rather than floating to latest. Must be an exact semantic version. Versions before 2.21.0 lack KEDA's fix for CVE-2026-77524; see docs/upgrading-n8n.md before pinning one. Passed through to modules/controllers. Ignored when install_keda = false."
+  description = "KEDA Helm chart version to deploy (kedacore/charts). Pinned so every apply installs the same operator version; bump deliberately and re-run the test suite rather than floating to latest. Must be an exact semantic version. Versions before 2.21.0 lack KEDA's fix for CVE-2026-77524; see docs/upgrading-n8n.md before pinning one. Passed through to modules/controllers. Ignored when install_keda = false. GKE moves the cluster's Kubernetes minor version on gke_release_channel's own schedule, independent of this pin, so re-check this version's tested Kubernetes window against the cluster's minor on each GKE upgrade, not just when you deliberately bump it."
   type        = string
   default     = "2.21.0"
 

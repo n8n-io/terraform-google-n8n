@@ -1078,15 +1078,120 @@ variable "existing_gke_workload_identity_pool" {
 # ── GKE cluster + node pool ───────────────────────────────────────────────────
 
 variable "gke_release_channel" {
-  description = "GKE release channel: RAPID, REGULAR, STABLE, or UNSPECIFIED (to pin a version)."
+  description = "GKE release channel: RAPID, REGULAR, STABLE, or EXTENDED. STABLE (the default) gets new Kubernetes minors later than REGULAR, after REGULAR has run them, leaving more time to check the pinned keda_chart_version and n8n_chart_version against each minor before it reaches this cluster. EXTENDED gives a minor about 10 more months of security patches past standard support, for callers who need longer to requalify pinned charts; GKE starts moving clusters to the next minor about 2 months before extended support ends unless a gke_maintenance_exclusions entry holds the minor, and upgrades at the end of that window regardless. EXTENDED adds a per-cluster fee only while the cluster's minor is in its extended support period, not from enrollment. RAPID gets new minors first, with the least soak time. UNSPECIFIED (\"No channel\", pin a version yourself) is rejected: Google has deprecated it, and this module cannot represent \"no automatic upgrades\" that way. To hold a cluster on its current minor instead, use gke_maintenance_exclusions with scope = \"NO_MINOR_UPGRADES\" or \"NO_MINOR_OR_NODE_UPGRADES\". Existing callers who depended on the previous REGULAR default must set this to \"REGULAR\" explicitly to keep current upgrade timing; see CHANGELOG.md."
   type        = string
-  default     = "REGULAR"
+  default     = "STABLE"
+
+  validation {
+    condition     = !var.create_gke || contains(["RAPID", "REGULAR", "STABLE", "EXTENDED"], var.gke_release_channel)
+    error_message = "gke_release_channel must be one of \"RAPID\", \"REGULAR\", \"STABLE\", or \"EXTENDED\". \"UNSPECIFIED\" (no channel) is not accepted: Google has deprecated it. Pick a channel, and use gke_maintenance_exclusions to hold a specific version instead."
+  }
 }
 
 variable "gke_min_master_version" {
-  description = "Optional control-plane version prefix (e.g. \"1.32\"). Empty lets the release channel decide."
+  description = "Optional control-plane version prefix (e.g. \"1.32\"). Empty or null lets the release channel decide. Accepts a version like \"1.34\", \"1.34.5\", or \"1.34.5-gke.1234\", and GKE's \"latest\" and \"-\" aliases, which are passed through unchanged."
   type        = string
   default     = ""
+
+  validation {
+    condition     = !var.create_gke || var.gke_min_master_version == null || contains(["", "latest", "-"], var.gke_min_master_version) || can(regex("^\\d+\\.\\d+(\\.\\d+(-gke\\.\\d+)?)?$", var.gke_min_master_version))
+    error_message = "gke_min_master_version must be empty, null, \"latest\", \"-\", or a version like \"1.34\" or \"1.34.5-gke.1234\"."
+  }
+}
+
+variable "gke_maintenance_recurring_window" {
+  description = "Recurring maintenance window for the GKE cluster (google_container_cluster.maintenance_policy.recurring_window). Non-emergency node and control-plane maintenance is scheduled inside this window rather than at GKE's discretion, so a node-pool upgrade's surge-and-drain (which restarts n8n mains, workers, and webhook processors) lands at a predictable, caller-chosen time instead of whenever GKE schedules it. null (the default) omits the block entirely and leaves scheduling to GKE; the plan is unchanged either way. start_time and end_time are RFC3339 timestamps in UTC, ending in \"Z\" (GKE returns UTC, so an offset such as \"+02:00\" would cause a permanent diff), and end_time must be after start_time (the date of start_time is the window's first occurrence; end_time's date only sets the window's duration, GKE recurs it per recurrence). recurrence is an RFC5545 RRULE starting with \"FREQ=\" (e.g. \"FREQ=WEEKLY;BYDAY=SA\" for every Saturday). Clear gke_maintenance_exclusions and apply before you set this back to null: when the maintenance_policy block is removed, the google provider sends the cluster's existing exclusions back to GKE, so any exclusion still on the cluster stays in force. Ignored when create_gke = false."
+  type = object({
+    start_time = string
+    end_time   = string
+    recurrence = string
+  })
+  default = null
+
+  validation {
+    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || (can(formatdate("YYYY", var.gke_maintenance_recurring_window.start_time)) && can(regex("Z$", var.gke_maintenance_recurring_window.start_time)))
+    error_message = "gke_maintenance_recurring_window.start_time must be an RFC3339 UTC timestamp ending in \"Z\", e.g. \"2026-01-03T00:00:00Z\"."
+  }
+
+  validation {
+    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || (can(formatdate("YYYY", var.gke_maintenance_recurring_window.end_time)) && can(regex("Z$", var.gke_maintenance_recurring_window.end_time)))
+    error_message = "gke_maintenance_recurring_window.end_time must be an RFC3339 UTC timestamp ending in \"Z\", e.g. \"2026-01-03T04:00:00Z\"."
+  }
+
+  # Malformed timestamps are left to the two validations above (try falls
+  # back to true), so each bad input reports exactly one error.
+  validation {
+    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || try(timecmp(var.gke_maintenance_recurring_window.end_time, var.gke_maintenance_recurring_window.start_time) > 0, true)
+    error_message = "gke_maintenance_recurring_window.end_time must be after start_time; the difference sets the window's duration."
+  }
+
+  validation {
+    condition     = !var.create_gke || var.gke_maintenance_recurring_window == null || can(regex("^FREQ=", trimspace(var.gke_maintenance_recurring_window.recurrence)))
+    error_message = "gke_maintenance_recurring_window.recurrence must be an RFC5545 RRULE starting with \"FREQ=\", e.g. \"FREQ=WEEKLY;BYDAY=SA\"."
+  }
+}
+
+variable "gke_maintenance_exclusions" {
+  description = "Maintenance exclusions for the GKE cluster (google_container_cluster.maintenance_policy.maintenance_exclusion), up to 20, with unique names (the provider keys exclusions by name, so a duplicate would silently replace another). At most 3 may use scope \"NO_UPGRADES\" (including entries that leave scope unset), and each \"NO_UPGRADES\" exclusion may last at most 90 days (Google recommends under 30). start_time and end_time are RFC3339 timestamps in UTC, ending in \"Z\", and end_time must be after start_time. To remove every exclusion, set this to [] while keeping gke_maintenance_recurring_window set, apply, and only then clear the window: if both are cleared in one apply, the google provider sends the cluster's existing exclusions back to GKE and they stay in force. Each entry restricts GKE maintenance during [start_time, end_time) according to its scope, which is how to delay an upgrade past a business-critical period; GKE still force-upgrades nodes once a minor's standard (or, on the EXTENDED channel, extended) support ends, and a \"No upgrades\" exclusion can delay only by up to 90 days past that point (see docs/troubleshooting.md). name becomes exclusion_name. scope restricts what the exclusion blocks: \"NO_UPGRADES\" (nothing upgrades), \"NO_MINOR_UPGRADES\" (patches still apply, the minor stays pinned, letting you also hold a specific Kubernetes minor without gke_min_master_version), or \"NO_MINOR_OR_NODE_UPGRADES\" (also holds node-level maintenance such as image/OS patches); defaults to \"NO_UPGRADES\" when omitted. Default [] creates no exclusions; the plan is unchanged either way. Requires gke_maintenance_recurring_window to be set: google_container_cluster.maintenance_policy rejects a bare exclusion with no window, so set a recurring window even one that spans most of the time you want available for maintenance alongside any exclusion. Ignored when create_gke = false."
+  type = list(object({
+    name       = string
+    start_time = string
+    end_time   = string
+    scope      = optional(string, "NO_UPGRADES")
+  }))
+  default  = []
+  nullable = false
+
+  validation {
+    condition     = !var.create_gke || alltrue([for e in var.gke_maintenance_exclusions : contains(["NO_UPGRADES", "NO_MINOR_UPGRADES", "NO_MINOR_OR_NODE_UPGRADES"], e.scope)])
+    error_message = "Each gke_maintenance_exclusions[*].scope must be one of \"NO_UPGRADES\", \"NO_MINOR_UPGRADES\", or \"NO_MINOR_OR_NODE_UPGRADES\"."
+  }
+
+  validation {
+    condition     = !var.create_gke || alltrue([for e in var.gke_maintenance_exclusions : can(formatdate("YYYY", e.start_time)) && can(regex("Z$", e.start_time))])
+    error_message = "Each gke_maintenance_exclusions[*].start_time must be an RFC3339 UTC timestamp ending in \"Z\", e.g. \"2026-12-20T00:00:00Z\"."
+  }
+
+  validation {
+    condition     = !var.create_gke || alltrue([for e in var.gke_maintenance_exclusions : can(formatdate("YYYY", e.end_time)) && can(regex("Z$", e.end_time))])
+    error_message = "Each gke_maintenance_exclusions[*].end_time must be an RFC3339 UTC timestamp ending in \"Z\", e.g. \"2027-01-05T00:00:00Z\"."
+  }
+
+  # The two time-range rules below leave malformed timestamps to the format
+  # validations above (try falls back to true), so each bad input reports
+  # exactly one error. The 90-day rule subtracts from end_time rather than
+  # adding to start_time: timeadd drops fractional seconds from its result,
+  # which would otherwise reject an exactly-90-day exclusion whose start has
+  # fractional seconds.
+  validation {
+    condition     = !var.create_gke || alltrue([for e in var.gke_maintenance_exclusions : try(timecmp(e.end_time, e.start_time) > 0, true)])
+    error_message = "Each gke_maintenance_exclusions[*].end_time must be after its start_time."
+  }
+
+  validation {
+    condition     = !var.create_gke || alltrue([for e in var.gke_maintenance_exclusions : e.scope != "NO_UPGRADES" || try(timecmp(timeadd(e.end_time, "-2160h"), e.start_time) <= 0, true)])
+    error_message = "A gke_maintenance_exclusions entry with scope \"NO_UPGRADES\" (the default scope) may last at most 90 days; GKE rejects a longer one."
+  }
+
+  validation {
+    condition     = !var.create_gke || length(var.gke_maintenance_exclusions) <= 20
+    error_message = "gke_maintenance_exclusions accepts at most 20 entries, GKE's per-cluster limit."
+  }
+
+  validation {
+    condition     = !var.create_gke || length([for e in var.gke_maintenance_exclusions : e if e.scope == "NO_UPGRADES"]) <= 3
+    error_message = "At most 3 gke_maintenance_exclusions entries may use scope \"NO_UPGRADES\" (the default scope when omitted), GKE's per-cluster limit."
+  }
+
+  validation {
+    condition     = !var.create_gke || length(distinct([for e in var.gke_maintenance_exclusions : e.name])) == length(var.gke_maintenance_exclusions)
+    error_message = "gke_maintenance_exclusions names must be unique: the google provider keys exclusions by name, so a duplicate would silently replace another entry."
+  }
+
+  validation {
+    condition     = !var.create_gke || length(var.gke_maintenance_exclusions) == 0 || var.gke_maintenance_recurring_window != null
+    error_message = "gke_maintenance_exclusions requires gke_maintenance_recurring_window to also be set: google_container_cluster.maintenance_policy rejects a maintenance_exclusion with no recurring_window (or other window) alongside it."
+  }
 }
 
 variable "gke_deletion_protection" {
