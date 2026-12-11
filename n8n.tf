@@ -59,8 +59,11 @@ resource "kubernetes_namespace" "n8n" {
     name = var.n8n_kube_namespace
   }
 
+  # GKE removes Ingress-backed load-balancer objects (NEGs, backend services)
+  # while the namespace terminates; two live destroys of examples/split-ingress
+  # exceeded 2m here. The wait only costs time when GKE is genuinely slow.
   timeouts {
-    delete = "2m"
+    delete = "10m"
   }
 
   depends_on = [google_container_node_pool.n8n]

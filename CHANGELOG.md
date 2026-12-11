@@ -109,6 +109,14 @@ this project adheres to the stability contract in
 
 ### Changed
 
+- `kubernetes_namespace.n8n`'s delete timeout is now 10 minutes (was 2).
+  GKE removes load-balancer backend objects while the namespace terminates,
+  which can take longer than 2 minutes. `terraform destroy` uses the
+  timeout stored in state, so an existing deployment must run
+  `terraform apply` once before destroying; the apply plans an in-place
+  update of the namespace that stores the new timeout. If a destroy still
+  ends with `context deadline exceeded` on the namespace, re-run
+  `terraform destroy`.
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's
@@ -250,6 +258,12 @@ this project adheres to the stability contract in
 
 ### Fixed
 
+- `examples/split-ingress`: `terraform destroy` no longer fails on the first
+  run with `resourceInUseByAnotherResource` for the proxy-only subnet.
+  Terraform now creates the proxy-only subnet before the private Ingress and
+  destroys it afterward (so the Ingress, and GKE's cleanup of the internal
+  load balancer, finish before the subnet is deleted). No state migration
+  required.
 - `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
   directory (`TERRAFORM_DIR`, or the directory you run it from) before the
   one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer
