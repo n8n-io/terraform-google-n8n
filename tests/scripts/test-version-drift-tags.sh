@@ -78,6 +78,97 @@ assert_latest "invalid JSON fails cleanly" \
 assert_latest "JSON with no tags key fails cleanly" \
   '{"name":"n8n-io/n8n-helm-chart/n8n"}' ""
 
+# ── latest_v_tag: git ls-remote tag names, one per line ────────────────────
+# assert_latest_v <case-name> <input-lines> <expected-output-or-empty>
+assert_latest_v() {
+  local actual rc=0
+  actual="$(printf '%s\n' "$2" | latest_v_tag 2>/dev/null)" || rc=$?
+  if [ -z "$3" ]; then
+    if [ "$rc" -ne 0 ] && [ -z "$actual" ]; then pass "$1"; else fail "$1: expected failure, got rc=${rc} '${actual}'"; fi
+  elif [ "$actual" = "$3" ]; then
+    pass "$1"
+  else
+    fail "$1: expected '$3', got '${actual}'"
+  fi
+}
+
+# Real checkov-action shape: moving major tags ('v12') next to vX.Y.Z tags,
+# with the highest release listed first so lexical or last-match picks fail.
+assert_latest_v "checkov-action tags: numeric max, moving 'v12' ignored" \
+  $'v12\nv12.3150.0\nv12.1347.0\nv12.999.0\nv9' "v12.3150.0"
+assert_latest_v "unprefixed tags are accepted and printed as written" \
+  $'1.9.0\n1.10.0' "1.10.0"
+assert_latest_v "major-only tags fail cleanly" $'v12\nv10' ""
+
+# ── api_get / github_latest_release, against a stub curl ───────────────────
+# The stub records its arguments (one per line) and stdin, prints STUB_BODY
+# plus "\n<STUB_CODE>" when asked for -w '\n%{http_code}' (as real curl
+# does), and exits STUB_RC. A shell function shadows the real curl for every
+# call below, including inside $(...). lookup() runs a helper in a subshell
+# with GH_TOKEN/GITHUB_TOKEN set only from TEST_GH_TOKEN/TEST_GITHUB_TOKEN,
+# so a token in the caller's environment cannot leak in.
+STUB_DIR="$(mktemp -d)"
+curl() {
+  local prev="" a want_code=0
+  printf '%s\n' "$@" >"$STUB_DIR/argv"
+  cat >"$STUB_DIR/stdin"
+  for a in "$@"; do
+    if [ "$prev" = "-w" ] && [ "$a" = '\n%{http_code}' ]; then want_code=1; fi
+    prev="$a"
+  done
+  printf '%s' "${STUB_BODY:-}"
+  [ "$want_code" -eq 1 ] && printf '\n%s' "${STUB_CODE:-200}"
+  return "${STUB_RC:-0}"
+}
+lookup() {
+  (
+    unset GH_TOKEN GITHUB_TOKEN
+    [ -z "${TEST_GH_TOKEN:-}" ] || export GH_TOKEN="$TEST_GH_TOKEN"
+    [ -z "${TEST_GITHUB_TOKEN:-}" ] || export GITHUB_TOKEN="$TEST_GITHUB_TOKEN"
+    "$@"
+  ) >"$STUB_DIR/out" 2>"$STUB_DIR/err" </dev/null
+}
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+argv_safe() {
+  [ "$(head -1 "$STUB_DIR/argv")" = "-q" ] \
+    && ! grep -qE -- '^(-[A-Za-z]*L[A-Za-z]*|--location.*)$' "$STUB_DIR/argv"
+}
+
+TOKEN_MARKER="tok-$$-marker"
+STUB_BODY='{"tag_name":"v1.17.3"}' TEST_GH_TOKEN="$TOKEN_MARKER" lookup github_latest_release hashicorp/terraform
+check "github_latest_release prints tag_name" '[ "$(cat "$STUB_DIR/out")" = "v1.17.3" ]'
+check "authenticated call: -q first (no ~/.curlrc), no redirect following" 'argv_safe'
+check "GH_TOKEN is not in curl argv" '! grep -qF "$TOKEN_MARKER" "$STUB_DIR/argv"'
+check "GH_TOKEN reaches curl on stdin via -K -" \
+  'grep -qx -- "-K" "$STUB_DIR/argv" && [ "$(cat "$STUB_DIR/stdin")" = "header = \"Authorization: Bearer $TOKEN_MARKER\"" ]'
+check "the token goes to api.github.com" \
+  '[ "$(tail -1 "$STUB_DIR/argv")" = "https://api.github.com/repos/hashicorp/terraform/releases/latest" ]'
+check "the token is not printed" '! grep -qF "$TOKEN_MARKER" "$STUB_DIR/out" "$STUB_DIR/err"'
+
+STUB_BODY='{"tag_name":"v0.66.0"}' TEST_GITHUB_TOKEN="$TOKEN_MARKER-gh" lookup github_latest_release terraform-linters/tflint
+check "GITHUB_TOKEN is the fallback, on stdin only" \
+  'grep -qF "Bearer $TOKEN_MARKER-gh" "$STUB_DIR/stdin" && ! grep -qF "$TOKEN_MARKER" "$STUB_DIR/argv"'
+
+STUB_BODY='{"tag_name":"v1.17.3"}' lookup github_latest_release hashicorp/terraform
+check "no token: no -K, empty stdin, still resolves" \
+  '! grep -qx -- "-K" "$STUB_DIR/argv" && [ ! -s "$STUB_DIR/stdin" ] && [ "$(cat "$STUB_DIR/out")" = "v1.17.3" ] && argv_safe'
+
+STUB_BODY='{"message":"Bad credentials"}' STUB_CODE=401 lookup github_latest_release hashicorp/terraform
+check "HTTP 401: nothing on stdout, status on stderr" \
+  '[ ! -s "$STUB_DIR/out" ] && grep -qF "returned HTTP 401" "$STUB_DIR/err"'
+
+STUB_BODY='' STUB_CODE=000 STUB_RC=7 lookup github_latest_release hashicorp/terraform
+check "failed transfer: nothing on stdout, HTTP none on stderr" \
+  '[ ! -s "$STUB_DIR/out" ] && grep -qF "returned HTTP none" "$STUB_DIR/err"'
+
+# The weekly workflow sets GH_TOKEN for every lookup, so npm must not get it.
+STUB_BODY='{"version":"0.23.2"}' TEST_GH_TOKEN="$TOKEN_MARKER" lookup npm_latest_version markdownlint-cli2
+check "npm_latest_version reads version" '[ "$(cat "$STUB_DIR/out")" = "0.23.2" ] && argv_safe'
+check "GH_TOKEN never reaches npm" \
+  '! grep -qF "$TOKEN_MARKER" "$STUB_DIR/argv" "$STUB_DIR/stdin" && [ "$(tail -1 "$STUB_DIR/argv")" = "https://registry.npmjs.org/markdownlint-cli2/latest" ]'
+unset -f curl
+rm -rf "$STUB_DIR"
+
 # ── Self-check: prove the harness can actually fail ─────────────────────────
 # Runs the real assert_latest with a deliberately wrong expected value in a
 # subshell (so its FAILURES increment does not pollute the real run) and
