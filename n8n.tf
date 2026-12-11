@@ -1204,9 +1204,13 @@ resource "kubernetes_ingress_v1" "n8n" {
 
   wait_for_load_balancer = true
 
+  # No delete timeout override: GKE's Ingress controller holds the Ingress
+  # with a finalizer until it has removed the L7 load balancer, which
+  # regularly takes longer than 5 minutes. The provider default (20 minutes)
+  # covers that; the 5-minute override this replaced ended the first destroy
+  # with "Ingress ... still exists".
   timeouts {
     create = "15m"
-    delete = "5m"
   }
 
   depends_on = [
