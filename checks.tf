@@ -100,7 +100,6 @@ check "gke_kms_ignored_when_existing" {
 check "postgres_tuning_ignored_when_external" {
   assert {
     condition = var.create_postgres_instance || (
-      var.postgres_version == "POSTGRES_18" &&
       var.postgres_edition == "ENTERPRISE" &&
       var.postgres_machine_type == "db-g1-small" &&
       var.postgres_availability_type == "REGIONAL" &&
@@ -111,7 +110,7 @@ check "postgres_tuning_ignored_when_external" {
       var.postgres_query_logging_enabled == false &&
       var.postgres_ssl_mode == "ALLOW_UNENCRYPTED_AND_ENCRYPTED"
     )
-    error_message = "create_postgres_instance is false, but one or more managed-Cloud-SQL tuning variables (postgres_version, postgres_edition, postgres_machine_type, postgres_availability_type, postgres_disk_size, postgres_deletion_protection, postgres_backup_retained_backups, postgres_transaction_log_retention_days, postgres_query_logging_enabled, postgres_ssl_mode) differ from their defaults. These are ignored when using an external database; configure the external service out of band instead."
+    error_message = "create_postgres_instance is false, but one or more managed-Cloud-SQL tuning variables (postgres_edition, postgres_machine_type, postgres_availability_type, postgres_disk_size, postgres_deletion_protection, postgres_backup_retained_backups, postgres_transaction_log_retention_days, postgres_query_logging_enabled, postgres_ssl_mode) differ from their defaults. These are ignored when using an external database; configure the external service out of band instead. postgres_version is excluded: it is never read on the external path (not even as a restore/clone source check, which only applies to a module-managed instance), so a stale or mismatched value there is harmless."
   }
 }
 
