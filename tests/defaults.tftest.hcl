@@ -1330,8 +1330,8 @@ run "worker_concurrency_defaults_to_null" {
   command = plan
 
   assert {
-    condition     = var.n8n_worker_concurrency == null
-    error_message = "n8n_worker_concurrency must default to null so no --concurrency flag is rendered."
+    condition     = !contains(keys(local.n8n_helm_values.queueMode), "workerConcurrency")
+    error_message = "queueMode.workerConcurrency must be omitted while n8n_worker_concurrency is null."
   }
 }
 
@@ -1374,8 +1374,13 @@ run "worker_concurrency_accepts_one" {
   }
 
   assert {
-    condition     = var.n8n_worker_concurrency == 1
-    error_message = "n8n_worker_concurrency must accept 1."
+    condition     = local.n8n_helm_values.queueMode.workerConcurrency == 1
+    error_message = "n8n_worker_concurrency must render as queueMode.workerConcurrency."
+  }
+
+  assert {
+    condition     = !contains(keys(local.n8n_helm_values.env.worker), "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "env.worker must not carry N8N_CONCURRENCY_PRODUCTION_LIMIT next to queueMode.workerConcurrency."
   }
 }
 
