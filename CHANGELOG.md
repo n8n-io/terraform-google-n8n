@@ -111,10 +111,12 @@ this project adheres to the stability contract in
 
 - `kubernetes_namespace.n8n`'s delete timeout is now 10 minutes (was 2).
   GKE removes load-balancer backend objects while the namespace terminates,
-  which can take longer than 2 minutes. Existing deployments pick up the
-  new timeout on their next `terraform apply`, which plans it as an
-  in-place update of the namespace. If a destroy ends with
-  `context deadline exceeded` on the namespace, re-run `terraform destroy`.
+  which can take longer than 2 minutes. `terraform destroy` uses the
+  timeout stored in state, so an existing deployment must run
+  `terraform apply` once before destroying; the apply plans an in-place
+  update of the namespace that stores the new timeout. If a destroy still
+  ends with `context deadline exceeded` on the namespace, re-run
+  `terraform destroy`.
 - `SUPPORT.md` now opens with the same support statement as the
   terraform-aws-n8n and terraform-azurerm-n8n READMEs: the module is open
   source, maintained by the n8n Solutions team, and not covered by n8n's

@@ -169,7 +169,7 @@ Recreating the connection may require the original allocated range name, since a
 
 **Symptom:** the namespace stays in `Terminating` for more than 10 minutes, or `kubernetes_namespace.n8n` fails on destroy with `context deadline exceeded`.
 
-Several minutes in `Terminating` is normal. GKE removes load-balancer backend objects, such as network endpoint groups, while the namespace terminates. The module waits up to 10 minutes for this. A deployment applied with an earlier module version, which waited 2 minutes, switches to 10 minutes on its next `terraform apply`.
+Several minutes in `Terminating` is normal. GKE removes load-balancer backend objects, such as network endpoint groups, while the namespace terminates. The module waits up to 10 minutes for this. A deployment applied with an earlier module version, which waited 2 minutes, switches to 10 minutes on its next `terraform apply`. `terraform destroy` uses the timeout stored in state, so apply first; the apply in [Deletion protection](#deletion-protection) does this.
 
 **First, check whether deletion is still progressing:**
 
