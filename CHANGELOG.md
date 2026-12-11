@@ -9,6 +9,23 @@ this project adheres to the stability contract in
 
 ### Added
 
+- `tests/scripts/check-version-drift.sh` (contributor tooling, no module
+  change) now reports the CI toolchain pins in
+  `.github/workflows/terraform-tests.yml`: `TF_VERSION`, `TFLINT_VERSION`,
+  `TERRAFORM_DOCS_VERSION` and `HELM_VERSION` against their latest GitHub
+  releases, `MARKDOWNLINT_VERSION` against the npm registry (where CI
+  installs it), and the `bridgecrewio/checkov-action` ref
+  against the action's highest `vX.Y.Z` tag (the action no longer publishes
+  GitHub Releases). A failed lookup is an `ERROR`, as for the other pins, and
+  `HELM_VERSION` values that differ between jobs are an `ERROR`. The weekly
+  `version-drift.yml` workflow passes its token as `GH_TOKEN`; the script
+  sends it (or `GITHUB_TOKEN`) to `api.github.com` only, on curl's standard
+  input rather than its command line, ignores `~/.curlrc` and redirects, and
+  prints a non-200 status to stderr (`HTTP none` for a failed transfer).
+  `tests/scripts/test-version-drift-tags.sh` covers the lookup against a stub
+  `curl`. Same lookup hardening as terraform-aws-n8n #232 and
+  terraform-azurerm-n8n #108.
+
 - `create_kubernetes_resources` (bool, default `true`): infrastructure-only
   mode. Set to `false` and Terraform provisions Google Cloud resources only
   and never calls the Kubernetes API, so no `kubernetes`, `helm` or `kubectl`

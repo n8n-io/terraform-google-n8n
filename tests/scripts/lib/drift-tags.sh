@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Shared tag-selection helper for tests/scripts/check-version-drift.sh's
-# GHCR-backed chart checks, split out so tests/scripts/test-version-drift-tags.sh
-# can exercise the exact filtering/ordering logic offline, with no network
-# call and no inline python embedded in a curl pipeline.
+# Shared tag-selection and lookup helpers for
+# tests/scripts/check-version-drift.sh, split out so
+# tests/scripts/test-version-drift-tags.sh can exercise them offline (the
+# lookups against a stub curl), with no network call and no inline python
+# embedded in a curl pipeline.
 
 # latest_release_tag
 # Reads a GHCR tag-list response (the `{"name": ..., "tags": [...]}` JSON
@@ -28,4 +29,77 @@ def key(v):
     return tuple(int(x) for x in v.split('.'))
 print(sorted(numbered, key=key)[-1])
 "
+}
+
+# latest_v_tag
+# Reads one tag name per line on stdin (e.g. `git ls-remote --tags --refs`
+# output with the `<sha>\trefs/tags/` prefix stripped) and prints the
+# highest plain [v]X.Y.Z tag, as written. Prereleases, moving major tags
+# such as 'v12', and anything else not of that shape are ignored. Exits
+# nonzero with nothing printed when no tag matches.
+latest_v_tag() {
+  python3 -c "
+import re, sys
+numbered = [t for t in sys.stdin.read().split() if re.fullmatch(r'v?[0-9]+\.[0-9]+\.[0-9]+', t)]
+if not numbered:
+    sys.exit(1)
+def key(v):
+    return tuple(int(x) for x in v.lstrip('v').split('.'))
+print(sorted(numbered, key=key)[-1])
+"
+}
+
+# api_get <url> [curl args...]
+# Optional stdin: a curl config (e.g. an Authorization header), read via
+# -K - so a token never appears in argv. -q comes first so curl skips
+# ~/.curlrc, which could otherwise turn on redirect following or tracing. No
+# -L: a redirect is a failure, so a token is never forwarded to another host.
+# Prints the body on HTTP 200. Otherwise prints nothing on stdout (the
+# report) and a note with the status on stderr; a failed transfer prints
+# HTTP none, so a rate limit can be told from a network error.
+api_get() {
+  local url="$1" out status
+  shift
+  out="$(curl -q -s --max-time 30 --retry 2 "$@" -w '\n%{http_code}' "$url")" || out=""
+  status="${out##*$'\n'}"
+  if [ "$status" != "200" ]; then
+    [ "$status" = "000" ] && status=""
+    echo "note: lookup of ${url} returned HTTP ${status:-none}" >&2
+    return 0
+  fi
+  printf '%s' "${out%$'\n'*}"
+}
+
+# github_latest_release <owner/repo>
+# Prints the latest release's tag_name as published (e.g. v1.17.3), or
+# nothing on failure. GH_TOKEN, else GITHUB_TOKEN, is sent as a curl config
+# on stdin, to api.github.com only; with neither set the call is anonymous.
+github_latest_release() {
+  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  local url="https://api.github.com/repos/$1/releases/latest"
+  if [ -n "$token" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | api_get "$url" -K -
+  else
+    api_get "$url"
+  fi | python3 -c "
+import json, sys
+try:
+    print(json.load(sys.stdin).get('tag_name') or '')
+except (ValueError, AttributeError):
+    pass
+" 2>/dev/null
+}
+
+# npm_latest_version <package>
+# Prints the npm registry's `latest` dist-tag version, or nothing on failure.
+# CI installs markdownlint-cli2 with npm, and the project publishes no GitHub
+# Releases, so the registry is the source of truth for its pin. No token.
+npm_latest_version() {
+  api_get "https://registry.npmjs.org/$1/latest" | python3 -c "
+import json, sys
+try:
+    print(json.load(sys.stdin).get('version') or '')
+except (ValueError, AttributeError):
+    pass
+" 2>/dev/null
 }

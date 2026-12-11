@@ -190,8 +190,17 @@ Report-only; none of these three write or bump a pin. See
 and bump-tier classification these scripts check against.
 
 - **`check-version-drift.sh`**: compares every Terraform provider (via the
-  Terraform Registry API), the n8n chart (via GHCR's anonymous tag API), and
-  the KEDA chart (via its Helm repo) against the currently pinned version.
+  Terraform Registry API), the n8n chart (via GHCR's anonymous tag API), the
+  KEDA chart (via its Helm repo), and the CI toolchain pins in
+  `terraform-tests.yml` (`TF_VERSION`, `TFLINT_VERSION`,
+  `TERRAFORM_DOCS_VERSION`, `HELM_VERSION` via GitHub's latest-release API;
+  `MARKDOWNLINT_VERSION` via the npm registry; the
+  `bridgecrewio/checkov-action` ref via
+  `git ls-remote` tags) against the currently pinned version. Set `GH_TOKEN`
+  (or `GITHUB_TOKEN`) to authenticate the GitHub API lookups; the script
+  passes it to curl on stdin, never in argv, sends it to `api.github.com`
+  only, and prints a non-200 status to stderr. `test-version-drift-tags.sh`
+  tests that handling against a stub `curl`.
   Every lookup failure is reported as an explicit `ERROR`, distinct from "no
   drift found", so a network hiccup cannot look like a clean report. A
   lookup or evaluation error exits 2; drift alone exits 0. A
@@ -229,7 +238,7 @@ tests/scripts/check-version-drift.sh
 tests/scripts/check-helm-chart-coverage.sh
 ```
 
-Requires `helm` and `python3` on `PATH`. No Google Cloud credentials.
+Requires `helm`, `git`, `curl` and `python3` on `PATH`. No Google Cloud credentials.
 
 ## What it covers
 
