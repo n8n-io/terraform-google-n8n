@@ -313,6 +313,36 @@ run "image_pull_secrets_without_image_repository_triggers_check_warning" {
   expect_failures = [check.image_pull_secrets_need_a_custom_image]
 }
 
+run "image_pull_secrets_with_private_task_runner_image_only_passes_check" {
+  command = plan
+
+  variables {
+    n8n_image_pull_secrets           = ["ar-pull-creds"]
+    n8n_task_runners_enabled         = true
+    n8n_task_runner_image_repository = "us-docker.pkg.dev/test-project/n8n/runners"
+  }
+
+  assert {
+    condition     = length(kubernetes_service_account_v1.n8n) == 1
+    error_message = "A private task-runner image is a consumer of the pull secrets, so the module-managed -pull ServiceAccount must be created and the check must not warn."
+  }
+}
+
+run "image_pull_secrets_with_runner_repository_but_runners_disabled_triggers_check_warning" {
+  command = plan
+
+  variables {
+    n8n_image_pull_secrets           = ["ar-pull-creds"]
+    n8n_task_runners_enabled         = false
+    n8n_task_runner_image_repository = "us-docker.pkg.dev/test-project/n8n/runners"
+  }
+
+  expect_failures = [
+    check.image_pull_secrets_need_a_custom_image,
+    check.task_runner_image_repository_requires_task_runners,
+  ]
+}
+
 # ── Task runner image ─────────────────────────────────────────────────────────
 
 run "task_runner_image_tag_and_repository_default_to_null" {
