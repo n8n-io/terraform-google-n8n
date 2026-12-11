@@ -285,7 +285,7 @@ output "n8n_managed_certificate_manifest" {
 }
 
 output "n8n_keda_trigger_authentication_manifest" {
-  description = "The KEDA TriggerAuthentication (keda.sh/v1alpha1, n8n-redis-auth) the module applies, as YAML. The chart's worker ScaledObject references it by name. Apply it (after installing KEDA and creating the Secrets it names) with create_kubernetes_resources = false. Null unless n8n_worker_keda_enabled = true and Redis needs authentication or a CA."
+  description = "The KEDA TriggerAuthentication (keda.sh/v1alpha1, n8n-redis-auth) the module applies, as YAML. The chart's worker ScaledObject references it by name. Apply it (after installing KEDA and creating the Secrets it names) with create_kubernetes_resources = false. Null unless n8n_worker_keda_enabled = true and Redis needs a password, an ACL username or a CA."
   value       = var.n8n_worker_keda_enabled && local.manage_redis_trigger_auth ? local.keda_trigger_authentication_yaml : null
   sensitive   = true
 }

@@ -416,6 +416,31 @@ run "manifest_outputs_are_plan_known_yaml" {
   }
 }
 
+run "username_only_external_redis_publishes_the_trigger_authentication" {
+  command = plan
+
+  variables {
+    create_redis_instance = false
+    redis_host            = "10.1.2.3"
+    redis_username        = "n8n"
+    redis_tls_enabled     = false
+  }
+
+  assert {
+    condition = (
+      output.n8n_keda_trigger_authentication_manifest != null &&
+      strcontains(nonsensitive(output.n8n_keda_trigger_authentication_manifest), "\"name\": \"n8n-redis-username-secret\"") &&
+      !strcontains(nonsensitive(output.n8n_keda_trigger_authentication_manifest), "\"parameter\": \"password\"")
+    )
+    error_message = "A username-only external Redis must publish a TriggerAuthentication that references the operator-created username Secret."
+  }
+
+  assert {
+    condition     = length(kubectl_manifest.redis_trigger_auth) == 0 && length(kubernetes_secret.n8n_redis_username) == 0
+    error_message = "Infrastructure-only mode must still create neither the TriggerAuthentication nor the username Secret."
+  }
+}
+
 run "manifest_matches_the_applied_manifest_in_the_default_mode" {
   command = plan
 
