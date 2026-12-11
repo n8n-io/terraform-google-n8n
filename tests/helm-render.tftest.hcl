@@ -191,6 +191,17 @@ run "execution_concurrency_limit" {
   }
 }
 
+# An explicit per-worker --concurrency with no production limit renders as
+# queueMode.workerConcurrency, which chart 2.0 accepts while env.worker has
+# no N8N_CONCURRENCY_PRODUCTION_LIMIT.
+run "worker_concurrency" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 25
+  }
+}
+
 # Task runner image overrides, a custom launcher config, and a task timeout
 # (omitted from env.shared and env.taskRunner at its null default).
 run "task_runners_customised" {

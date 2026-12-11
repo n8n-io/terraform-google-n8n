@@ -328,11 +328,17 @@ locals {
     # election staging; chart default ({}) above one. Other roles are unchanged.
     strategy = local.n8n_main_strategy
 
+    # workerConcurrency is omitted while null (chart default: empty, n8n's own
+    # default of 10). n8n_execution_concurrency_limit's validation keeps it
+    # from coexisting with N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker,
+    # which chart 2.0 rejects for the same worker.
     queueMode = merge({
       enabled            = true
       workerReplicaCount = local.n8n_effective_worker_replica_count
-      }, length(local.n8n_worker_groups) > 0 ? {
-      workerGroups = local.n8n_worker_groups
+      },
+      var.n8n_worker_concurrency != null ? { workerConcurrency = var.n8n_worker_concurrency } : {},
+      length(local.n8n_worker_groups) > 0 ? {
+        workerGroups = local.n8n_worker_groups
     } : {})
 
     webhookProcessor = {

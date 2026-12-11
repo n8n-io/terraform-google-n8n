@@ -242,19 +242,17 @@ this project adheres to the stability contract in
 
 ### Removed
 
-- **Breaking:** `n8n_worker_concurrency` is removed, along with
-  `n8n_worker_pools[*].concurrency`. Chart 2.0 fails the render if
-  `queueMode.workerConcurrency` is set together with
-  `executions.concurrency.productionLimit` in queue mode, which this module
-  always runs, and n8n applies `productionLimit` as each worker's
-  concurrency directly in that case, making a separate `--concurrency` flag
-  redundant as well as rejected. `n8n_execution_concurrency_limit` is now
-  the sole concurrency knob and is the effective per-worker concurrency. If
-  you previously set `n8n_worker_concurrency` to a value other than
-  `n8n_execution_concurrency_limit`, remove it and set
-  `n8n_execution_concurrency_limit` to the concurrency you actually want.
-  See
-  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-is-removed).
+- **Breaking:** `n8n_worker_pools[*].concurrency` is removed. Chart 2.0
+  fails the render if a worker's `--concurrency` flag is set together with
+  `N8N_CONCURRENCY_PRODUCTION_LIMIT` in queue mode, which this module always
+  runs, and n8n applies the production limit as each worker's concurrency
+  directly in that case. `n8n_worker_concurrency` stays (now default `null`,
+  was `10`; rendered as `queueMode.workerConcurrency` only when set) but can
+  no longer be combined with `n8n_execution_concurrency_limit`: a plan that
+  sets both (limit not `-1`) fails validation. Keep one: the limit caps every
+  worker, or `n8n_worker_concurrency` with the limit at `-1` sets an explicit
+  per-worker concurrency. This matches terraform-aws-n8n. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive).
 
 ### Fixed
 
