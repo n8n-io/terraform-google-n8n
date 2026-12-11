@@ -487,7 +487,8 @@ The module ships against specific provider majors and validated versions. See [`
   `POSTGRES_16` instance; greenfield creation directly on 18 and upgrades
   with real data were not live-tested. A module-managed instance that never
   set `postgres_version` upgrades in place, with database downtime, on its
-  next apply; see
+  next apply; a restore/clone source must match it or the plan fails, so
+  pin `postgres_version` to the source's version before applying; see
   [Moving to the PostgreSQL 18 default](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
 - Callers can pin the n8n application image via `n8n_image_tag` (e.g. `"3.4.1"`)
   to avoid crossing a major-version boundary on an unplanned pod reschedule.
