@@ -104,7 +104,7 @@ This example's defaults favor easy teardown over production hardening. Before ru
 
 See [`docs/destroy-cleanup.md`](../../docs/destroy-cleanup.md) for the full teardown sequence, including why a retained snapshot or bucket becomes unrecoverable once a module-managed Cloud KMS key finishes its deletion window.
 
-The private Ingress's internal load balancer takes several minutes to leave on destroy (a full destroy took about 20 minutes in testing). The proxy-only subnet is deleted only after the Ingress is gone; the private static IP is ordered by the private Ingress's annotation reference to it. The module gives a new namespace 10 minutes to delete, because GKE removes the load balancer's backend objects while the namespace terminates. A namespace created by an earlier module version keeps its 2 minute timeout in state until Terraform applies another change to it. If a destroy ends with `context deadline exceeded`, re-run `terraform destroy` with the same variables.
+The private Ingress's internal load balancer takes several minutes to leave on destroy (a full destroy took about 20 minutes in testing). The proxy-only subnet is deleted only after the Ingress is gone; the private static IP is ordered by the private Ingress's annotation reference to it. The module gives the namespace 10 minutes to delete, because GKE removes the load balancer's backend objects while the namespace terminates. Existing deployments pick up the new timeout on their next `terraform apply`. If a destroy ends with `context deadline exceeded`, re-run `terraform destroy` with the same variables.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
