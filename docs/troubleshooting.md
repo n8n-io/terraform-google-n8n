@@ -274,7 +274,10 @@ their `end_time`.
 
 **Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
 extended support) ends, the upgrade becomes mandatory: GKE force-upgrades
-nodes regardless of any exclusion. A `"NO_UPGRADES"` exclusion active at
+nodes regardless of any exclusion. On `EXTENDED`, GKE also starts moving
+clusters to the next minor about 2 months before extended support ends,
+unless a `"NO_MINOR_UPGRADES"` or `"NO_MINOR_OR_NODE_UPGRADES"` exclusion
+holds the minor until the end date. A `"NO_UPGRADES"` exclusion active at
 that point can defer the forced upgrade by at most 90 days, not
 indefinitely. Plan a deliberate chart/version requalification before that
 window runs out rather than relying on the exclusion alone.
@@ -292,12 +295,11 @@ already running a Kubernetes minor the new channel does not currently offer.
 Per Google's documentation on
 [release channels](https://cloud.google.com/kubernetes-engine/docs/concepts/release-channels),
 moving to a slower channel is not a downgrade: GKE does not roll the
-control plane or nodes back to a version the new channel offers. Instead the
-cluster stays on its current version until either the new channel starts
-offering it, or you upgrade the control plane yourself to a version already
-inside the new channel's range. GKE may reject the channel change outright
-while the current version is unavailable on the target channel, depending on
-how far out of range it is.
+control plane or nodes back to a version the new channel offers. Per
+[Google's guide to changing a cluster's release channel](https://cloud.google.com/kubernetes-engine/docs/how-to/release-channels),
+the switch is allowed when the control plane's *minor* version is available
+in the target channel. If the minor is not available there, GKE rejects the
+channel change.
 
 Live check (2026-12-08, `us-east4`, module-managed cluster on
 `1.36.4-gke.2377003`): the `STABLE` channel's valid versions at that moment
@@ -306,21 +308,28 @@ listed `1.36.4-gke.2046004` but not `1.36.4-gke.2377003` (and its default was
 Switching `REGULAR` to `STABLE` was still accepted by the GKE API as an
 in-place change, left the control plane and node versions unchanged, and the
 next plan showed no changes. That is the same minor with a newer patch than
-the target channel offered. A cluster on a whole minor the slower channel does
-not offer at all was not exercised; for that case treat the paragraph above
-as Google's documented behavior, not something this module's tests prove.
+the target channel offered, which matches Google's minor-version rule. A
+cluster on a whole minor the slower channel does not offer at all was not
+exercised; for that case treat the paragraph above as Google's documented
+behavior, not something this module's tests prove.
 
 **Fix**
 
-Before switching to a slower channel, compare the cluster's current version
-(`gcloud container clusters describe <cluster> --region=<gcp_region>
---format='value(currentMasterVersion)'`) against the target channel's
-offered range (`gcloud container get-server-config`, above). If the current
-version is already inside that range, the switch is a no-op for version
-selection. If it is not, expect the channel change to either be rejected or
-to leave the cluster on its current version until the slower channel catches
-up; plan for that wait rather than assuming an immediate change takes
-effect.
+Before switching to a slower channel, compare the `MAJOR.MINOR` part of the
+cluster's current control-plane version (`gcloud container clusters
+describe <cluster> --region=<gcp_region>
+--format='value(currentMasterVersion)'`) with the minors the target channel
+offers (`gcloud container get-server-config`, above). The exact patch does
+not need to be listed.
+
+- If the target channel offers the current minor, apply the channel change.
+  It does not change the cluster's version.
+- If it does not, GKE rejects the change. Add a
+  `gke_maintenance_exclusions` entry with `scope = "NO_MINOR_UPGRADES"` so
+  the current channel does not move the cluster to a newer minor, wait
+  until the target channel offers the cluster's minor, then switch.
+  Alternatively, keep the previous channel for now (for example
+  `gke_release_channel = "REGULAR"`).
 
 ## Referenced Secret errors (PostgreSQL, Redis, GCS HMAC, license, core, credential overwrites)
 

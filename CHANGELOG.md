@@ -118,12 +118,17 @@ this project adheres to the stability contract in
   existing `gke_tuning_ignored_when_existing` check now also warning on
   these two when set alongside a customer-managed cluster.
   Timestamps must be UTC (ending in `Z`) with `end_time` after `start_time`.
-  Exclusion names must be unique, and GKE's limits are checked at plan time:
+  Exclusions require `gke_maintenance_recurring_window` to be set, because
+  the google provider rejects a `maintenance_policy` with exclusions but no
+  window. Exclusion names must be unique, and GKE's limits are checked at plan time:
   at most 20 exclusions, at most 3 with scope `"NO_UPGRADES"` (the default),
   and at most 90 days for each `"NO_UPGRADES"` exclusion. To remove
   exclusions, set `gke_maintenance_exclusions = []` and apply before you
   clear the window: clearing both in one apply leaves the cluster's existing
-  exclusions in place.
+  exclusions in place. Exclusions only delay upgrades: once a minor's
+  standard support (or, on `EXTENDED`, extended support) ends, GKE forces
+  the upgrade, and an active `"NO_UPGRADES"` exclusion can defer that by at
+  most 90 days.
   See "Seeing and delaying an upcoming GKE upgrade" in
   `docs/troubleshooting.md`. Closes n8n-io/terraform-google-n8n#60.
 
@@ -145,10 +150,11 @@ this project adheres to the stability contract in
   before it reaches production.
 
   **Upgrade note:** moving to a slower channel is documented by Google as
-  not a downgrade: an existing cluster stays on its current Kubernetes
-  version until the new channel offers it, or until you upgrade the control
-  plane yourself into the new channel's range; GKE may reject the channel
-  change outright in the meantime. A live check on a cluster whose exact
+  not a downgrade, and GKE allows it only when the target channel offers
+  the control plane's current *minor* version; otherwise the channel change
+  is rejected. In that case, add a `"NO_MINOR_UPGRADES"` exclusion, wait
+  until `STABLE` offers the cluster's minor, then switch, or set
+  `gke_release_channel = "REGULAR"` for now. A live check on a cluster whose exact
   version was not in `STABLE`'s valid-version list (same minor, newer patch)
   accepted `REGULAR` to `STABLE` as an in-place change with no version
   change; a minor the slower channel does not offer at all was not
@@ -162,10 +168,14 @@ this project adheres to the stability contract in
   accepts `"RAPID"`, `"REGULAR"`, `"STABLE"`, or `"EXTENDED"`. A caller
   relying on `"UNSPECIFIED"` to pin a version must pick a channel and use
   `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
-  `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it in place instead. `EXTENDED` is
-  now documented: it keeps a minor through extended support, about 10
-  months past standard support, and adds a per-cluster fee while the
-  cluster's minor is in that extended support period. This and the
+  `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it for a limited period instead.
+  The hold is not indefinite: once the minor's support ends, GKE forces the
+  upgrade, and a `"NO_UPGRADES"` exclusion can defer that by at most 90
+  days. `EXTENDED` is now documented: it gives a minor about 10 more months
+  of security patches past standard support, and adds a per-cluster fee
+  while the cluster's minor is in that extended support period. GKE starts
+  moving clusters to the next minor about 2 months before extended support
+  ends, unless an exclusion holds the minor. This and the
   `gke_min_master_version`, maintenance-window, and exclusion validations
   below apply only when the module manages the cluster (`create_gke =
   true`); with `create_gke = false` these inputs are ignored, and
