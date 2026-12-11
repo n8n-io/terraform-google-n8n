@@ -1326,6 +1326,75 @@ run "worker_pools_reject_concurrency_limit_name_with_limit_set" {
   expect_failures = [var.n8n_worker_pools]
 }
 
+run "worker_concurrency_defaults_to_null" {
+  command = plan
+
+  assert {
+    condition     = var.n8n_worker_concurrency == null
+    error_message = "n8n_worker_concurrency must default to null so no --concurrency flag is rendered."
+  }
+}
+
+run "worker_concurrency_rejects_execution_concurrency_limit" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency          = 25
+    n8n_execution_concurrency_limit = 50
+  }
+
+  expect_failures = [var.n8n_execution_concurrency_limit]
+}
+
+run "worker_concurrency_rejects_zero" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 0
+  }
+
+  expect_failures = [var.n8n_worker_concurrency]
+}
+
+run "worker_concurrency_rejects_fraction" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 2.5
+  }
+
+  expect_failures = [var.n8n_worker_concurrency]
+}
+
+run "worker_concurrency_accepts_one" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 1
+  }
+
+  assert {
+    condition     = var.n8n_worker_concurrency == 1
+    error_message = "n8n_worker_concurrency must accept 1."
+  }
+}
+
+# N8N_CONCURRENCY_PRODUCTION_LIMIT next to queueMode.workerConcurrency fails
+# the chart render, so the name is reserved while n8n_worker_concurrency is
+# set even at the default limit of -1.
+run "worker_extra_env_rejects_concurrency_limit_name_with_worker_concurrency" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 25
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
 # A genuinely non-managed var that happens to be timezone-related stays allowed:
 # the chart sets TZ (blocked) but not GENERIC_TIMEZONE, so callers can set it.
 run "extra_env_accepts_generic_timezone" {

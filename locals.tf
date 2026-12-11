@@ -155,19 +155,19 @@ locals {
     # cannot occur when the input is null. Same approach as terraform-aws-n8n.
     local.n8n_license_uses_cert ? ["N8N_LICENSE_CERT"] : [],
     # N8N_CONCURRENCY_PRODUCTION_LIMIT is reserved ONLY while
-    # n8n_execution_concurrency_limit is not -1, the same conditional
-    # pattern as N8N_LICENSE_CERT above. At -1 the module emits nothing in
-    # env.worker (n8n.tf) and the name is free for a caller to use directly.
-    # Once set, the module's own env.worker merge places
-    # N8N_CONCURRENCY_PRODUCTION_LIMIT after n8n_worker_extra_env_map, so a
-    # caller entry of the same name would be silently shadowed on workers
-    # (and, through n8n_extra_env's env.shared, still shadowed there by the
-    # chart's per-component merge) rather than reaching the chart failure
-    # n8n.validateEnv would otherwise raise on a literal duplicate. This
-    # module has no n8n_worker_concurrency input and no per-pool concurrency
-    # field (both retired, see CHANGELOG), so execution_concurrency_limit is
-    # the only source of the clash terraform-aws-n8n#206 guards against.
-    var.n8n_execution_concurrency_limit != -1 ? ["N8N_CONCURRENCY_PRODUCTION_LIMIT"] : [],
+    # n8n_execution_concurrency_limit is not -1 or n8n_worker_concurrency is
+    # set, the same conditional pattern as N8N_LICENSE_CERT above. With
+    # neither, the module emits nothing in env.worker (n8n.tf) and the name
+    # is free for a caller to use directly. With the limit set, the module's
+    # own env.worker merge places N8N_CONCURRENCY_PRODUCTION_LIMIT after
+    # n8n_worker_extra_env_map, so a caller entry of the same name would be
+    # silently shadowed on workers (and, through n8n_extra_env's env.shared,
+    # still shadowed there by the chart's per-component merge) rather than
+    # reaching the chart failure n8n.validateEnv would otherwise raise on a
+    # literal duplicate. With n8n_worker_concurrency set, a caller entry would
+    # put the variable next to queueMode.workerConcurrency, which chart 2.0
+    # rejects at render (terraform-aws-n8n#206).
+    var.n8n_execution_concurrency_limit != -1 || var.n8n_worker_concurrency != null ? ["N8N_CONCURRENCY_PRODUCTION_LIMIT"] : [],
     # CREDENTIALS_OVERWRITE_DATA/CREDENTIALS_OVERWRITE_DATA_FILE are reserved
     # only while n8n_credentials_overwrite_secret_ref is set (the module then
     # renders CREDENTIALS_OVERWRITE_DATA_FILE in env.shared,

@@ -966,11 +966,31 @@ variable "n8n_execution_timeout_max" {
   default     = 7200
 }
 
+variable "n8n_worker_concurrency" {
+  description = "Number of jobs each worker pod processes at once, passed to n8n as the --concurrency flag via the chart's queueMode.workerConcurrency. Null (the default) omits the flag, matching the chart's own default (empty), so n8n falls back to its own default of 10. Applies to the chart's default worker Deployment, not to n8n_worker_pools. Must stay null while n8n_execution_concurrency_limit is not -1: n8n then takes each worker's concurrency from that limit and ignores this flag, and chart 2.0 fails the Helm render when a worker gets both. While set, N8N_CONCURRENCY_PRODUCTION_LIMIT is rejected from n8n_extra_env, n8n_worker_extra_env and a worker pool's extra_env for the same reason."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.n8n_worker_concurrency == null ? true : var.n8n_worker_concurrency >= 1 && var.n8n_worker_concurrency == floor(var.n8n_worker_concurrency)
+    error_message = "n8n_worker_concurrency must be a whole number, 1 or greater, or null to use n8n's own default (10)."
+  }
+}
+
 variable "n8n_execution_concurrency_limit" {
-  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map, only while not -1: chart 2.0 removed executions.concurrency.productionLimit (the module's own 1.x-era value), so this is now a literal env var reaching workers alone, not main or webhook-processor pods. n8n takes a worker's concurrency from this value instead of n8n's own default of 10 whenever it is set. Defaults to -1, n8n's own default (10 concurrent executions per worker). N8N_CONCURRENCY_PRODUCTION_LIMIT is rejected from n8n_extra_env/n8n_worker_extra_env/a worker pool's extra_env whenever this is not -1, because the module's own env.worker merge would otherwise silently override a caller entry of that name."
+  description = "Maximum concurrent production executions (-1 to disable). Emitted as N8N_CONCURRENCY_PRODUCTION_LIMIT in the chart's env.worker map, only while not -1: chart 2.0 removed executions.concurrency.productionLimit (the module's own 1.x-era value), so this is now a literal env var reaching workers alone, not main or webhook-processor pods. n8n takes a worker's concurrency from this value whenever it is set, and ignores n8n_worker_concurrency's --concurrency flag; chart 2.0 fails the render when a worker gets both, so n8n_worker_concurrency must be null while this is not -1. Defaults to -1, which leaves worker concurrency to n8n_worker_concurrency, or n8n's own default of 10 when that is null too. N8N_CONCURRENCY_PRODUCTION_LIMIT is rejected from n8n_extra_env/n8n_worker_extra_env/a worker pool's extra_env whenever this is not -1, because the module's own env.worker merge would otherwise silently override a caller entry of that name."
   type        = number
   default     = -1
-  nullable    = false
+  # null would read as "set" in the cross-check below (null != -1) yet emit
+  # nothing; nullable = false makes an explicit null fall back to -1.
+  nullable = false
+
+  validation {
+    # Hosted here, not on n8n_worker_concurrency: two variables' validations
+    # cannot reference each other (a cycle).
+    condition     = var.n8n_worker_concurrency == null || var.n8n_execution_concurrency_limit == -1
+    error_message = "n8n_worker_concurrency and n8n_execution_concurrency_limit cannot both be set: n8n takes each worker's concurrency from n8n_execution_concurrency_limit (N8N_CONCURRENCY_PRODUCTION_LIMIT) and ignores n8n_worker_concurrency (queueMode.workerConcurrency) whenever the limit is not -1, and chart 2.0 fails the Helm render when a worker gets both. Leave n8n_execution_concurrency_limit at -1 to use n8n_worker_concurrency, or set n8n_worker_concurrency to null to cap concurrency through n8n_execution_concurrency_limit."
+  }
 }
 
 variable "n8n_pruning_enabled" {
