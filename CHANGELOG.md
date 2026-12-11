@@ -251,7 +251,8 @@ this project adheres to the stability contract in
   no longer be combined with `n8n_execution_concurrency_limit`: a plan that
   sets both (limit not `-1`) fails validation. Keep one: the limit caps every
   worker, or `n8n_worker_concurrency` with the limit at `-1` sets an explicit
-  per-worker concurrency. This matches terraform-aws-n8n. See
+  concurrency on the default worker Deployment (not worker pools). This
+  matches terraform-aws-n8n. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive).
 
 ### Fixed
