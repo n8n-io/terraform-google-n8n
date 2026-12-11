@@ -312,6 +312,43 @@ run "external_redis_direct_password_creates_no_memorystore_resources" {
   }
 }
 
+# ── External Redis with a username only (nopass ACL user) ───────────────────
+
+run "external_redis_username_only_creates_trigger_authentication" {
+  command = plan
+
+  variables {
+    create_redis_instance = false
+    redis_host            = "10.9.8.8"
+    redis_username        = "n8n"
+    redis_tls_enabled     = false
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n_redis) == 0 && length(kubernetes_secret.n8n_redis_username) == 1
+    error_message = "A username without a password must create only the username Secret."
+  }
+
+  assert {
+    condition     = length(kubectl_manifest.redis_trigger_auth) == 1
+    error_message = "An external ACL username must produce a KEDA TriggerAuthentication so the scaler connects as that user."
+  }
+
+  assert {
+    condition = (
+      strcontains(local.keda_trigger_authentication_yaml, "\"parameter\": \"username\"") &&
+      !strcontains(local.keda_trigger_authentication_yaml, "\"parameter\": \"password\"") &&
+      !strcontains(local.keda_trigger_authentication_yaml, "\"parameter\": \"tls\"")
+    )
+    error_message = "The TriggerAuthentication must carry only the username parameter."
+  }
+
+  assert {
+    condition     = alltrue([for t in local.n8n_helm_values.keda.worker.triggers : try(t.authenticationRef.name, null) == "n8n-redis-auth"])
+    error_message = "Every default worker trigger must reference n8n-redis-auth."
+  }
+}
+
 # ── External Redis with an existing Secret reference creates no Secret ──────
 
 run "external_redis_secret_reference_creates_no_managed_secret" {

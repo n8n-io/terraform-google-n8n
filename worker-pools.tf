@@ -96,9 +96,9 @@ locals {
   # trigger's metadata) and `authenticationRef.name`, so a pool can share the
   # n8n-redis-auth TriggerAuthentication (keda.tf) the default worker uses:
   #
-  # - manage_redis_trigger_auth (a Redis password Secret exists, or a
-  #   module-managed Memorystore instance has redis_transit_encryption_enabled
-  #   = true): attach the TriggerAuthentication, which carries the password,
+  # - manage_redis_trigger_auth (a Redis password Secret or an external ACL
+  #   username exists, or a module-managed Memorystore instance has
+  #   redis_transit_encryption_enabled = true): attach the TriggerAuthentication, which carries the password,
   #   the username Secret when one is managed, and on the managed-TLS path
   #   Memorystore's private CA via its `tls`/`ca` parameters.
   # - enableTLS: always rendered as "true"/"false" except on the managed-CA
