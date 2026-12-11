@@ -264,6 +264,12 @@ this project adheres to the stability contract in
   destroys it afterward (so the Ingress, and GKE's cleanup of the internal
   load balancer, finish before the subnet is deleted). No state migration
   required.
+- External Redis with `redis_username` but no password and no TLS now gets the
+  KEDA `TriggerAuthentication` (`n8n-redis-auth`), and the default worker's and
+  worker pools' triggers reference it, so KEDA's Redis scaler connects as the
+  same ACL user as n8n instead of the default user. With
+  `create_kubernetes_resources = false`, `n8n_keda_trigger_authentication_manifest`
+  is no longer null on that path. No state migration required.
 - `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
   directory (`TERRAFORM_DIR`, or the directory you run it from) before the
   one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer

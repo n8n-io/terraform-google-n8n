@@ -2621,13 +2621,13 @@ run "worker_pools_with_managed_redis_auth_share_trigger_authentication" {
   }
 }
 
-run "worker_pools_with_external_redis_username_only_render_no_trigger_authentication" {
+run "worker_pools_with_external_redis_username_only_share_trigger_authentication" {
   command = plan
 
-  # External Redis with a username but no password: the default worker's
-  # triggers carry no authenticationRef (a username without a password is
-  # inert on the client), and neither do the pools. Locks in that the pools
-  # follow the default worker rather than the old username-in-metadata path.
+  # External Redis with a username but no password (a `nopass` ACL user): the
+  # TriggerAuthentication carries the username, so KEDA's scaler connects as
+  # the same user as n8n, and the pools reference it like the default worker.
+  # The username is never passed as trigger metadata.
   variables {
     n8n_chart_version     = "2.0.0-preview.workerpools.1"
     create_redis_instance = false
@@ -2639,13 +2639,13 @@ run "worker_pools_with_external_redis_username_only_render_no_trigger_authentica
   }
 
   assert {
-    condition     = length(keys(local.n8n_worker_pool_keda_auth)) == 0
-    error_message = "no TriggerAuthentication reference must be rendered for external Redis with a username but no password."
+    condition     = try(local.n8n_worker_pool_keda_auth.authenticationRef.name, null) == "n8n-redis-auth"
+    error_message = "pools must reference n8n-redis-auth for external Redis with a username but no password."
   }
 
   assert {
-    condition     = length(kubectl_manifest.redis_trigger_auth) == 0
-    error_message = "no TriggerAuthentication must be created for external Redis with a username but no password."
+    condition     = length(kubectl_manifest.redis_trigger_auth) == 1
+    error_message = "the TriggerAuthentication must be created for external Redis with a username but no password."
   }
 
   assert {

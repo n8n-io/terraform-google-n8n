@@ -44,7 +44,7 @@ because the module still does not touch resources it does not own.
 | GKE cluster | `create_gke` | `existing_gke_cluster_name`, `existing_gke_prerequisites_attestation` | The n8n namespace, Secrets, Workload Identity binding, and Helm release still deploy onto the cluster |
 | Controllers (KEDA, StorageClass) | `install_keda`, `create_pd_balanced_storage_class` | `existing_keda_prerequisites_attestation` (KEDA, only if `n8n_worker_keda_enabled = true`) | The n8n worker `ScaledObject`/`TriggerAuthentication` still target whatever KEDA install is effective |
 | PostgreSQL | `create_postgres_instance` | `n8n_database_host` plus exactly one of `n8n_database_password` / `n8n_database_password_secret_ref` | n8n's `database.*` chart values and (unless a Secret reference is used) a Kubernetes Secret wrapping the password |
-| Redis | `create_redis_instance` | `redis_host` (`redis_port`/`redis_tls_enabled`/`redis_username`/a password source as needed) | n8n's `redis.*` chart values, KEDA's `TriggerAuthentication` when any password source is present |
+| Redis | `create_redis_instance` | `redis_host` (`redis_port`/`redis_tls_enabled`/`redis_username`/a password source as needed) | n8n's `redis.*` chart values, KEDA's `TriggerAuthentication` when any password source or `redis_username` is present |
 | GCS bucket | `create_gcs_bucket` | `existing_gcs_bucket_name` | Bucket-scoped IAM for the effective HMAC identity (module-managed or BYO) |
 | GCS HMAC identity | (independent input) `gcs_hmac_service_account_email` | `gcs_hmac_access_id` plus `gcs_hmac_secret_name` or `gcs_hmac_secret` | The bucket IAM binding for that identity |
 | Cloud KMS (Cloud SQL / Redis / GCS / GKE) | `create_postgres_kms_key` / `create_redis_kms_key` / `create_gcs_kms_key` / `create_gke_kms_key` | `existing_postgres_kms_key_id` / `existing_redis_kms_key_id` / `existing_gcs_kms_key_id` / `existing_gke_kms_key_id` | Nothing; the module grants no IAM on a supplied existing key, grant the relevant service agent `roles/cloudkms.cryptoKeyEncrypterDecrypter` out of band |
@@ -150,8 +150,9 @@ password source (`redis_password` or `redis_password_secret_ref`, mutually
 exclusive) are optional depending on the target service. n8n and KEDA always
 consume the same effective host/port/TLS/username/password-secret
 coordinates regardless of ownership (`locals.tf`). KEDA's
-`TriggerAuthentication` is created whenever any password source is present,
-not only for managed AUTH.
+`TriggerAuthentication` is created whenever any password source or
+`redis_username` is present, not only for managed AUTH, so KEDA connects as
+the same ACL user as n8n.
 
 `redis_key_prefix` and `n8n_redis_timeout_threshold_ms` apply on both paths
 and stay synchronized across n8n's command channel (`N8N_REDIS_KEY_PREFIX`),
