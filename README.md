@@ -481,7 +481,10 @@ The module ships against specific provider majors and validated versions. See [`
   below chart major 2, e.g. `examples/worker-pools`' chart 1.x preview
   build). See [Upgrading n8n](./docs/upgrading-n8n.md#n8n_image_tag-must-read-as-n8n-3x).
 - **GKE:** validated on a recent GKE `REGULAR` release channel version.
-- **PostgreSQL:** validated on Cloud SQL `POSTGRES_16`.
+- **PostgreSQL:** Cloud SQL `POSTGRES_18` by default. n8n 3.x supports
+  PostgreSQL 17 and newer and gives 16 compatibility support only. Releases
+  before the `POSTGRES_18` default were validated on `POSTGRES_16`; see
+  [Moving to the PostgreSQL 18 default](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
 - Callers can pin the n8n application image via `n8n_image_tag` (e.g. `"3.4.1"`)
   to avoid crossing a major-version boundary on an unplanned pod reschedule.
 

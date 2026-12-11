@@ -108,8 +108,8 @@ run "cloudsql_private_and_hardened" {
   command = plan
 
   assert {
-    condition     = google_sql_database_instance.n8n[0].database_version == "POSTGRES_16"
-    error_message = "postgres_version should default to POSTGRES_16"
+    condition     = google_sql_database_instance.n8n[0].database_version == "POSTGRES_18"
+    error_message = "postgres_version should default to POSTGRES_18"
   }
 
   assert {

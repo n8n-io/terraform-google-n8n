@@ -7,7 +7,7 @@
 mock_provider "google" {
   mock_data "google_sql_database_instance" {
     defaults = {
-      database_version = "POSTGRES_16"
+      database_version = "POSTGRES_18"
     }
   }
 }
