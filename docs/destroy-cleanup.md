@@ -167,24 +167,35 @@ Recreating the connection may require the original allocated range name, since a
 
 ### Namespace stuck in Terminating
 
-**Symptom:** the namespace stays in `Terminating` for more than a couple of minutes, or `kubernetes_namespace.n8n` hangs on destroy.
+**Symptom:** the namespace stays in `Terminating` for more than 10 minutes, or `kubernetes_namespace.n8n` fails on destroy with `context deadline exceeded`.
 
-**Cause:** orphaned custom resources (e.g. KEDA ScaledObjects) with finalizers from controllers that have already been uninstalled.
+Several minutes in `Terminating` is normal. GKE removes load-balancer backend objects, such as network endpoint groups, while the namespace terminates. The module waits up to 10 minutes for this. A namespace created by an earlier module version keeps its 2 minute timeout in state until Terraform applies another change to it.
 
-**Fix:** strip finalizers from the remaining resources in the namespace:
+**First, check whether deletion is still progressing:**
 
 ```bash
-kubectl api-resources --verbs=list --namespaced -o name | while read RESOURCE; do
-  kubectl get "$RESOURCE" -n "$NS" \
-    -o jsonpath='{range .items[?(@.metadata.finalizers)]}{@.kind}/{@.metadata.name}{"\n"}{end}' \
-    2>/dev/null | while read OBJ; do
-    [ -n "$OBJ" ] || continue
-    NAME=$(echo "$OBJ" | cut -d/ -f2)
-    kubectl patch "$RESOURCE/$NAME" -n "$NS" --type=merge \
-      -p '{"metadata":{"finalizers":null}}'
-  done
-done
+kubectl get namespace "$NS" -o jsonpath='{range .status.conditions[*]}{.type}={.status}: {.message}{"\n"}{end}'
+kubectl api-resources --verbs=list --namespaced -o name \
+  | xargs -n 1 kubectl get -n "$NS" -o name
 ```
+
+If any of these commands reports an error (for example `Forbidden`), the list of remaining objects is incomplete. Repeat the check over a few minutes. If the list is still shrinking, wait, then re-run `terraform destroy` with the same variables. A Terraform timeout only ends Terraform's wait. Kubernetes keeps deleting the namespace.
+
+**Cause, when deletion has stopped:** orphaned custom resources (e.g. KEDA ScaledObjects) with finalizers from controllers that have already been uninstalled.
+
+**Fix:** remove only the finalizers whose controller is gone. Removing a finalizer while its controller is still running skips the controller's cleanup and can leave cloud resources behind. There is no undo.
+
+1. List the remaining objects that carry finalizers, and the finalizers on each:
+
+   ```bash
+   kubectl api-resources --verbs=list --namespaced -o name | while read RESOURCE; do
+     kubectl get "$RESOURCE" -n "$NS" \
+       -o jsonpath='{range .items[?(@.metadata.finalizers)]}{@.kind}/{@.metadata.name}: {@.metadata.finalizers}{"\n"}{end}'
+   done
+   ```
+
+2. For each object, identify the controller that owns each finalizer. If you can restore that controller (for example reinstall KEDA), do that and let it finish the cleanup.
+3. If the controller cannot be restored, confirm its external cleanup is done, then run `kubectl edit -n "$NS" <resource>/<name>` and delete only that controller's entry from `metadata.finalizers`. Leave other finalizers in place.
 
 If the cluster itself is already being destroyed, the namespace object is going away with it; in that case remove it from state (below) rather than waiting on the Kubernetes API.
 
