@@ -482,8 +482,12 @@ The module ships against specific provider majors and validated versions. See [`
   build). See [Upgrading n8n](./docs/upgrading-n8n.md#n8n_image_tag-must-read-as-n8n-3x).
 - **GKE:** validated on a recent GKE `REGULAR` release channel version.
 - **PostgreSQL:** Cloud SQL `POSTGRES_18` by default. n8n 3.x supports
-  PostgreSQL 17 and newer and gives 16 compatibility support only. Releases
-  before the `POSTGRES_18` default were validated on `POSTGRES_16`; see
+  PostgreSQL 17 and newer and gives 16 compatibility support only. The
+  `POSTGRES_18` default is validated as an in-place upgrade from an empty
+  `POSTGRES_16` instance; greenfield creation directly on 18 and upgrades
+  with real data were not live-tested. A module-managed instance that never
+  set `postgres_version` upgrades in place, with database downtime, on its
+  next apply; see
   [Moving to the PostgreSQL 18 default](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
 - Callers can pin the n8n application image via `n8n_image_tag` (e.g. `"3.4.1"`)
   to avoid crossing a major-version boundary on an unplanned pod reschedule.
