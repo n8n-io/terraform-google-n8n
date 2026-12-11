@@ -481,7 +481,15 @@ The module ships against specific provider majors and validated versions. See [`
   below chart major 2, e.g. `examples/worker-pools`' chart 1.x preview
   build). See [Upgrading n8n](./docs/upgrading-n8n.md#n8n_image_tag-must-read-as-n8n-3x).
 - **GKE:** validated on a recent GKE `REGULAR` release channel version.
-- **PostgreSQL:** validated on Cloud SQL `POSTGRES_16`.
+- **PostgreSQL:** Cloud SQL `POSTGRES_18` by default. n8n 3.x supports
+  PostgreSQL 17 and newer and gives 16 compatibility support only. The
+  `POSTGRES_18` default is validated as an in-place upgrade from an empty
+  `POSTGRES_16` instance; greenfield creation directly on 18 and upgrades
+  with real data were not live-tested. A module-managed instance that never
+  set `postgres_version` upgrades in place, with database downtime, on its
+  next apply; a restore/clone source must match it or the plan fails, so
+  pin `postgres_version` to the source's version before applying; see
+  [Moving to the PostgreSQL 18 default](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
 - Callers can pin the n8n application image via `n8n_image_tag` (e.g. `"3.4.1"`)
   to avoid crossing a major-version boundary on an unplanned pod reschedule.
 
@@ -864,7 +872,7 @@ ingress, or both, see [`docs/tls-proxy.md`](./docs/tls-proxy.md).
 | <a name="input_postgres_restore_source_instance_name"></a> [postgres\_restore\_source\_instance\_name](#input\_postgres\_restore\_source\_instance\_name) | Name of the Cloud SQL instance that owns the backup named by postgres\_restore\_backup\_run\_id. Must be set together with postgres\_restore\_backup\_run\_id. | `string` | `null` | no |
 | <a name="input_postgres_ssl_mode"></a> [postgres\_ssl\_mode](#input\_postgres\_ssl\_mode) | Cloud SQL ip\_configuration.ssl\_mode: how the Cloud SQL instance itself enforces TLS on inbound connections, independent of whether n8n's client validates the server's certificate (see db\_postgresdb\_ssl\_enabled / db\_postgresdb\_ssl\_reject\_unauthorized in variables.tf). ALLOW\_UNENCRYPTED\_AND\_ENCRYPTED (the default) accepts both, matching n8n's own default DB\_POSTGRESDB\_SSL\_ENABLED=false client behavior over the private VPC connection. ENCRYPTED\_ONLY rejects unencrypted connections at the server; requires db\_postgresdb\_ssl\_enabled = true, or every n8n pod's plaintext connection attempt is refused and n8n never reaches the database. Ignored when create\_postgres\_instance = false. | `string` | `"ALLOW_UNENCRYPTED_AND_ENCRYPTED"` | no |
 | <a name="input_postgres_transaction_log_retention_days"></a> [postgres\_transaction\_log\_retention\_days](#input\_postgres\_transaction\_log\_retention\_days) | Days of transaction logs Cloud SQL retains for point-in-time recovery (settings.backup\_configuration.transaction\_log\_retention\_days). Null (the default) preserves the provider's existing default. Valid range depends on postgres\_edition: 1-7 for ENTERPRISE, 1-35 for ENTERPRISE\_PLUS. Ignored when create\_postgres\_instance = false. | `number` | `null` | no |
-| <a name="input_postgres_version"></a> [postgres\_version](#input\_postgres\_version) | Cloud SQL Postgres version. | `string` | `"POSTGRES_16"` | no |
+| <a name="input_postgres_version"></a> [postgres\_version](#input\_postgres\_version) | Cloud SQL Postgres version. Defaults to POSTGRES\_18; n8n 3.x supports PostgreSQL 17 and newer and gives 16 compatibility support only. Changing it on an existing instance runs Cloud SQL's in-place major version upgrade (downtime; no in-place downgrade). An instance created on the earlier POSTGRES\_16 default is upgraded on the next apply unless this is pinned to POSTGRES\_16; see docs/upgrading-n8n.md. | `string` | `"POSTGRES_18"` | no |
 | <a name="input_project_id"></a> [project\_id](#input\_project\_id) | GCP project ID to deploy into. | `string` | n/a | yes |
 | <a name="input_psa_connection_abandon_on_destroy"></a> [psa\_connection\_abandon\_on\_destroy](#input\_psa\_connection\_abandon\_on\_destroy) | When true (the default), the module-managed Private Services Access connection is dropped from Terraform state on destroy (deletion\_policy = ABANDON) instead of calling the servicenetworking delete API, which GCP refuses with 'Producer services ... are still using this connection' for minutes to days after Cloud SQL and Memorystore are gone. Set false to attempt the API delete instead; it may stall. Read docs/destroy-cleanup.md before changing this, and run terraform apply once after changing it so the policy is recorded in state before the next destroy. Ignored when create\_psa = false. | `bool` | `true` | no |
 | <a name="input_psa_prefix_length"></a> [psa\_prefix\_length](#input\_psa\_prefix\_length) | Prefix length for the Private Services Access range that Cloud SQL / Memorystore peer into. | `number` | `16` | no |

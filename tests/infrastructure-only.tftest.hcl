@@ -329,7 +329,7 @@ run "restore_warns_the_operator_to_reuse_the_original_key" {
   override_data {
     target = data.google_sql_database_instance.restore_source
     values = {
-      database_version = "POSTGRES_16"
+      database_version = "POSTGRES_18"
     }
   }
 
@@ -349,7 +349,7 @@ run "restore_warning_clears_with_an_acknowledged_core_secret" {
   override_data {
     target = data.google_sql_database_instance.restore_source
     values = {
-      database_version = "POSTGRES_16"
+      database_version = "POSTGRES_18"
     }
   }
 

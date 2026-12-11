@@ -550,6 +550,47 @@ the render outright, naming the key, rather than silently ignoring it:
   itself deciding whether Python runs; see
   [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
 
+## Moving to the PostgreSQL 18 default
+
+`postgres_version` now defaults to `POSTGRES_18` (it was `POSTGRES_16`;
+[#71](https://github.com/n8n-io/terraform-google-n8n/issues/71)). n8n 3.x
+logs `Postgres 16 is outside the supported range` on every pod while it
+runs on 16. Raising the version is not a replacement: the google provider
+patches `database_version` in place, and Cloud SQL runs an in-place major
+version upgrade that makes the instance unavailable while it runs. Cloud SQL
+has no in-place downgrade.
+
+What the next apply does depends on who owns the database:
+
+| Database | Affected | To stay on 16 |
+| --- | --- | --- |
+| Module-managed (`create_postgres_instance = true`) | Only if `postgres_version` is not set. An existing pin stays in effect. | Set `postgres_version = "POSTGRES_16"` inside the `module "n8n"` block. The examples declare no `postgres_version` root variable, so setting it in `terraform.tfvars` has no effect. |
+| Module-managed, restored or cloned from a source instance (`postgres_restore_source_instance_name` / `postgres_clone_source_instance_name`) | The plan fails if the source runs a different version than `postgres_version`. | Set `postgres_version` to the source's version. |
+| External database (`create_postgres_instance = false`) | No | Nothing to do. `postgres_version` is ignored there. |
+
+1. To keep the instance on 16, apply the pin from the table in the same
+   change that upgrades the module. Then run `terraform plan` and confirm it
+   shows no `database_version` change on `google_sql_database_instance.n8n`
+   before you apply.
+2. To upgrade, plan a maintenance window and read Google's
+   [in-place major version upgrade guide](https://docs.cloud.google.com/sql/docs/postgres/upgrade-major-db-version-inplace),
+   including its limitations and the pre-upgrade backup it takes.
+3. Take an on-demand backup or a `pg_dump`, and back up the n8n encryption
+   key. Then raise `postgres_version` to `POSTGRES_17` or `POSTGRES_18` and
+   `terraform apply`. n8n cannot reach the database during the upgrade. On
+   a `db-g1-small` instance with an empty n8n database (`examples/small`,
+   us-east4, 16 to 18), the apply took 26 minutes: Cloud SQL first took a
+   backup while the instance stayed up, then n8n lost the database for
+   about 16 minutes. The n8n pods reconnected afterwards without a restart.
+   Expect longer with more data.
+4. After the apply, confirm `terraform plan` shows no changes and that n8n
+   pods start without the Postgres warning.
+
+Pinning 16 only prevents the upgrade. It is not a rollback: after a
+successful upgrade, setting the version back to `POSTGRES_16` does not
+downgrade the instance. To go back, restore the pre-upgrade backup to a new
+instance.
+
 ## Google provider floor raised to ~> 8.0
 
 **Breaking, every caller of the root module:** the `google` and `google-beta`

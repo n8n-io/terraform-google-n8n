@@ -7,7 +7,7 @@
 mock_provider "google" {
   mock_data "google_sql_database_instance" {
     defaults = {
-      database_version = "POSTGRES_16"
+      database_version = "POSTGRES_18"
     }
   }
 }
@@ -365,6 +365,22 @@ run "postgres_tuning_ignored_when_external_triggers_warning" {
   }
 
   expect_failures = [check.postgres_tuning_ignored_when_external]
+}
+
+run "postgres_version_excluded_from_tuning_ignored_when_external" {
+  command = plan
+
+  variables {
+    create_postgres_instance = false
+    n8n_database_host        = "10.9.8.7"
+    n8n_database_password    = "external-db-password"
+    postgres_version         = "POSTGRES_16"
+  }
+
+  assert {
+    condition     = length(google_sql_database_instance.n8n) == 0
+    error_message = "create_postgres_instance = false must not create a Cloud SQL instance."
+  }
 }
 
 run "postgres_host_and_password_ignored_when_managed_triggers_warning" {
