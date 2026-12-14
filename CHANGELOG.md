@@ -320,6 +320,38 @@ this project adheres to the stability contract in
   remain mutually exclusive. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#license-no-longer-requires-its-own-secret-alongside-an-existing-core-secret).
 
+- **Breaking:** the `hashicorp/google` and `hashicorp/google-beta` floor
+  is now `~> 8.9` (was `~> 8.0`), in the root module and every example.
+  From provider 8.9.0, `remove_default_node_pool` is deprecated.
+  `google_container_cluster.n8n` now uses the replacement: it creates the
+  cluster without a default node pool (no `remove_default_node_pool`,
+  `initial_node_count`, or cluster-level `node_config`) when the
+  control-plane version is known to be `1.36.4-gke.1469000` or later, the
+  minimum GKE needs for that. A set `gke_min_master_version` decides on
+  every channel, because the provider creates the cluster at that version.
+  With it empty, `null`, or `"-"`, `REGULAR`, `RAPID`, and `EXTENDED` use
+  the new shape and `STABLE` (the default) keeps the legacy
+  create-then-delete shape, whose default version was below the minimum
+  when checked. The legacy shape still prints the provider's deprecation
+  warning in `terraform plan`. `initial_node_count` is now in
+  `lifecycle.ignore_changes`, so moving an existing cluster between shapes
+  never plans a replacement (n8n-io/terraform-google-n8n#55).
+
+  **Upgrade note:** change a root-module constraint only if it admits no
+  version from 8.9.0 up to 9.0.0 (`~> 8.0` already works), then run
+  `terraform init -upgrade` so the lock file selects 8.9.0 or later for
+  both providers, and review the whole lock file diff. An existing cluster
+  that moves to the new shape plans one in-place change,
+  `remove_default_node_pool = true -> null`, and no replacement (verified
+  live from a cluster created on provider 8.7.0). An existing cluster that
+  stays on the legacy shape, such as `STABLE` with no
+  `gke_min_master_version`, has no default node pool change. Rolling back
+  the module plans a cluster replacement when state stores
+  `initial_node_count = 0` (a cluster created in the new shape);
+  `gke_deletion_protection` blocks that by default, so read the plan and
+  stop on any replacement. See "Google provider floor
+  raised to ~> 8.9" in `docs/upgrading-n8n.md`.
+
 ### Removed
 
 - **Breaking:** `n8n_worker_concurrency` is removed, along with

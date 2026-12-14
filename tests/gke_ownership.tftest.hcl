@@ -69,9 +69,8 @@ run "defaults_create_managed_gke_resources" {
   # Explicit GKE hardening defaults curated for this change's Checkov
   # baseline (see the security baseline report): client-certificate auth
   # disabled, intranode visibility on, Dataplane V2 with the legacy
-  # network-policy add-on left off, and Shielded-node Secure Boot/Integrity
-  # Monitoring on both the (removed) default node pool template and the
-  # actual managed node pool.
+  # network-policy add-on left off, and the GKE metadata server plus
+  # Shielded-node Secure Boot/Integrity Monitoring on the managed node pool.
   assert {
     condition     = google_container_cluster.n8n[0].master_auth[0].client_certificate_config[0].issue_client_certificate == false
     error_message = "Client certificate authentication must stay disabled."
@@ -93,13 +92,239 @@ run "defaults_create_managed_gke_resources" {
   }
 
   assert {
-    condition     = google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
-    error_message = "The cluster's default node pool template must enable Secure Boot and Integrity Monitoring, matching the managed node pool."
+    condition     = google_container_node_pool.n8n[0].node_config[0].workload_metadata_config[0].mode == "GKE_METADATA"
+    error_message = "The managed node pool must enable the GKE metadata server; the no-default-pool cluster shape has no cluster-level node_config, so this is the only place it is set."
   }
 
   assert {
     condition     = google_container_node_pool.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_node_pool.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
     error_message = "The managed node pool must enable Secure Boot and Integrity Monitoring."
+  }
+
+  # The default channel (STABLE) with no gke_min_master_version takes the
+  # legacy shape: STABLE's default version was below 1.36.4-gke.1469000
+  # when checked (see local.gke_no_default_pool in gke.tf).
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "The default STABLE channel with no gke_min_master_version must use the legacy shape: remove_default_node_pool = true and initial_node_count = 1."
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].node_config[0].workload_metadata_config[0].mode == "GKE_METADATA" && google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_secure_boot == true && google_container_cluster.n8n[0].node_config[0].shielded_instance_config[0].enable_integrity_monitoring == true
+    error_message = "The legacy shape's cluster-level node_config must mirror the managed node pool: GKE metadata server, Secure Boot, and Integrity Monitoring."
+  }
+}
+
+# ── Default node pool shape (n8n-io/terraform-google-n8n#55) ──────────────────
+# local.gke_no_default_pool picks between creating the cluster without a
+# default node pool (new shape: remove_default_node_pool, initial_node_count,
+# and node_config all omitted) and the legacy create-then-delete shape. An
+# explicit gke_min_master_version decides on every channel, because the
+# provider sends it as the cluster's initial version; only an empty, null,
+# or "-" value falls back to the channel default. Each run below covers one
+# row of that rule.
+
+run "gke_new_shape_for_regular_channel_default_version" {
+  command = plan
+
+  variables {
+    gke_release_channel = "REGULAR"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null && length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "REGULAR with no gke_min_master_version must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_rapid_channel_default_version" {
+  command = plan
+
+  variables {
+    gke_release_channel = "RAPID"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null && length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "RAPID with no gke_min_master_version must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_extended_channel_default_version" {
+  command = plan
+
+  variables {
+    gke_release_channel = "EXTENDED"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null && length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "EXTENDED with no gke_min_master_version must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_regular_channel_with_default_alias" {
+  command = plan
+
+  # "-" is GKE's alias for the default version, so the channel decides.
+  variables {
+    gke_release_channel    = "REGULAR"
+    gke_min_master_version = "-"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "REGULAR with gke_min_master_version = \"-\" must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_regular_channel_with_null_version" {
+  command = plan
+
+  # null behaves like "": the channel decides.
+  variables {
+    gke_release_channel    = "REGULAR"
+    gke_min_master_version = null
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "REGULAR with gke_min_master_version = null must create the cluster without a default node pool."
+  }
+}
+
+run "gke_legacy_shape_for_regular_channel_with_version_below_floor" {
+  command = plan
+
+  # Regression test: the provider sends min_master_version as the initial
+  # cluster version, so REGULAR pinned to a 1.35 prefix creates a 1.35
+  # cluster, which cannot be created without a default node pool.
+  variables {
+    gke_release_channel    = "REGULAR"
+    gke_min_master_version = "1.35"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1 && google_container_cluster.n8n[0].node_config[0].workload_metadata_config[0].mode == "GKE_METADATA"
+    error_message = "REGULAR with a gke_min_master_version below the floor must use the legacy shape."
+  }
+}
+
+run "gke_legacy_shape_for_rapid_channel_with_build_below_floor" {
+  command = plan
+
+  variables {
+    gke_release_channel    = "RAPID"
+    gke_min_master_version = "1.36.4-gke.1000000"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "RAPID with a 1.36.4 build below 1469000 must use the legacy shape."
+  }
+}
+
+run "gke_legacy_shape_for_regular_channel_with_latest_alias" {
+  command = plan
+
+  # "latest" cannot be checked against the floor at plan time, so it takes
+  # the legacy shape, which works on every version.
+  variables {
+    gke_release_channel    = "REGULAR"
+    gke_min_master_version = "latest"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "gke_min_master_version = \"latest\" must use the legacy shape."
+  }
+}
+
+run "gke_legacy_shape_for_stable_channel_with_bare_minor_prefix" {
+  command = plan
+
+  # "1.36" can resolve to a 1.36 patch below the floor.
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = "1.36"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "A bare 1.36 prefix must use the legacy shape."
+  }
+}
+
+run "gke_legacy_shape_for_stable_channel_with_bare_patch_prefix" {
+  command = plan
+
+  # "1.36.4" can resolve to a build below the floor.
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = "1.36.4"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == true && google_container_cluster.n8n[0].initial_node_count == 1
+    error_message = "A bare 1.36.4 prefix (no build) must use the legacy shape."
+  }
+}
+
+run "gke_new_shape_for_stable_channel_with_version_at_floor" {
+  command = plan
+
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = "1.36.4-gke.1469000"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null && length(google_container_cluster.n8n[0].node_config) == 0
+    error_message = "STABLE with gke_min_master_version exactly at the floor must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_regular_channel_with_version_at_floor" {
+  command = plan
+
+  variables {
+    gke_release_channel    = "REGULAR"
+    gke_min_master_version = "1.36.4-gke.1469000"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "REGULAR with gke_min_master_version exactly at the floor must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_stable_channel_with_higher_patch_prefix" {
+  command = plan
+
+  # Every 1.36.5 build is above 1.36.4-gke.1469000.
+  variables {
+    gke_release_channel    = "STABLE"
+    gke_min_master_version = "1.36.5"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "A 1.36.5 prefix must create the cluster without a default node pool."
+  }
+}
+
+run "gke_new_shape_for_extended_channel_with_higher_minor_prefix" {
+  command = plan
+
+  # Every 1.37 version is above the floor.
+  variables {
+    gke_release_channel    = "EXTENDED"
+    gke_min_master_version = "1.37"
+  }
+
+  assert {
+    condition     = google_container_cluster.n8n[0].remove_default_node_pool == null && google_container_cluster.n8n[0].initial_node_count == null
+    error_message = "A 1.37 prefix must create the cluster without a default node pool."
   }
 }
 

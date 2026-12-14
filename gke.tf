@@ -1,7 +1,10 @@
 # ── GKE cluster + node pool ───────────────────────────────────────────────────
 # Regional, VPC-native cluster with Workload Identity enabled. Node-pool
-# autoscaling is native to GKE. The default node pool is removed and a managed
-# pool is attached so its shape is fully declared here.
+# autoscaling is native to GKE. The cluster is created without a default
+# node pool when its control-plane version is known to support that, or with
+# a default pool that remove_default_node_pool deletes otherwise; see
+# local.gke_no_default_pool. A managed pool is attached so its shape is fully
+# declared here.
 #
 # create_gke gates the cluster, node pool, node service account, and node IAM
 # as a single unit (D3): with create_gke = false the caller supplies an
@@ -26,6 +29,61 @@
 # permissive policy would add an API dependency and a cluster field with no
 # actual admission protection; document and let interested operators layer it
 # on deliberately once they have a policy to enforce.
+
+locals {
+  # Creating a cluster without a default node pool (initial_node_count and
+  # node_config omitted) needs a control-plane version of
+  # 1.36.4-gke.1469000 or later; older versions still need
+  # initial_node_count >= 1 with remove_default_node_pool = true (google
+  # provider schema, 8.9.0+). The provider sends min_master_version as the
+  # cluster's initial version, so an explicit gke_min_master_version decides
+  # the shape on every channel:
+  #
+  # - Empty, null, or "-" (GKE's default version): the channel default
+  #   decides. REGULAR, RAPID, and EXTENDED defaulted new clusters at or
+  #   above the floor when checked against
+  #   https://docs.cloud.google.com/kubernetes-engine/docs/release-notes on
+  #   2026-12-08; STABLE (the module default) did not (1.35.8-gke.1796000).
+  # - A version provably at or above the floor (any 1.37+ prefix, any
+  #   1.36.5+ prefix, or 1.36.4-gke.<build> with build >= 1469000): new shape.
+  # - Anything else (a lower version, a bare "1.36" or "1.36.4" prefix GKE
+  #   could resolve below the floor, or "latest"): the legacy shape. It works
+  #   on every version; its only cost is the provider's deprecation warning.
+  #
+  # Delete these locals, the legacy branches they drive below, and the
+  # matching tests once no supported explicit version or channel default can
+  # resolve below the floor.
+  gke_min_master_version_value = var.gke_min_master_version == null ? "" : var.gke_min_master_version
+
+  # [minor, patch or null, build or null] for a "1.<minor>[.<patch>[-gke.<build>]]" value, else null.
+  gke_min_master_version_parts = (
+    can(regex("^1\\.([0-9]+)(?:\\.([0-9]+)(?:-gke\\.([0-9]+))?)?$", local.gke_min_master_version_value))
+    ? regex("^1\\.([0-9]+)(?:\\.([0-9]+)(?:-gke\\.([0-9]+))?)?$", local.gke_min_master_version_value)
+    : null
+  )
+
+  gke_min_master_version_at_or_above_floor = (
+    local.gke_min_master_version_parts != null && (
+      tonumber(local.gke_min_master_version_parts[0]) > 36 || (
+        tonumber(local.gke_min_master_version_parts[0]) == 36 &&
+        local.gke_min_master_version_parts[1] != null && (
+          tonumber(local.gke_min_master_version_parts[1]) > 4 || (
+            tonumber(local.gke_min_master_version_parts[1]) == 4 &&
+            local.gke_min_master_version_parts[2] != null &&
+            tonumber(local.gke_min_master_version_parts[2]) >= 1469000
+          )
+        )
+      )
+    )
+  )
+
+  gke_no_default_pool = (
+    contains(["", "-"], local.gke_min_master_version_value)
+    ? contains(["REGULAR", "RAPID", "EXTENDED"], var.gke_release_channel)
+    : local.gke_min_master_version_at_or_above_floor
+  )
+}
+
 resource "google_container_cluster" "n8n" {
   count = var.create_gke ? 1 : 0
 
@@ -40,9 +98,15 @@ resource "google_container_cluster" "n8n" {
   network    = local.effective_network_self_link
   subnetwork = local.effective_subnetwork_self_link
 
-  # Manage the node pool as a separate resource.
-  remove_default_node_pool = true
-  initial_node_count       = 1
+  # When local.gke_no_default_pool is true, remove_default_node_pool,
+  # initial_node_count, and node_config (the dynamic block below) are all
+  # omitted, so GKE creates the cluster without a default node pool: the
+  # provider's replacement for remove_default_node_pool (deprecated from
+  # google provider 8.9.0). When it is false, the legacy shape is used and
+  # the provider's deprecation warning still prints; see the local's comment
+  # above for when each applies.
+  remove_default_node_pool = local.gke_no_default_pool ? null : true
+  initial_node_count       = local.gke_no_default_pool ? null : 1
 
   deletion_protection = var.gke_deletion_protection
 
@@ -123,23 +187,23 @@ resource "google_container_cluster" "n8n" {
     enabled = false
   }
 
-  # CKV_GCP_69: the default node pool this template configures is removed
-  # immediately (remove_default_node_pool below), but Checkov inspects this
-  # cluster-level template independently of the actual managed node pool's own
-  # workload_metadata_config (which already sets GKE_METADATA); keep both in
-  # sync so the metadata server posture is explicit at every level GKE reads
-  # node_config from.
-  node_config {
-    workload_metadata_config {
-      mode = "GKE_METADATA"
-    }
-
-    # CKV_GCP_68/CKV_GCP_72: kept in sync with the managed node pool's own
-    # shielded_instance_config below so this otherwise-unused template does
-    # not read as a regression on either check.
-    shielded_instance_config {
-      enable_secure_boot          = true
-      enable_integrity_monitoring = true
+  # Legacy default-pool template (local.gke_no_default_pool == false only;
+  # see its own comment above): mirrors the managed node pool's own
+  # workload_metadata_config/shielded_instance_config so the metadata-server
+  # and Shielded VM posture is explicit at every level GKE reads node_config
+  # from, same as before n8n-io/terraform-google-n8n#55. Checkov 3.3.20
+  # (the CI pin) still evaluates this dynamic block's content, so
+  # CKV_GCP_68/69/72 pass on this resource with no skip.
+  dynamic "node_config" {
+    for_each = local.gke_no_default_pool ? [] : [1]
+    content {
+      workload_metadata_config {
+        mode = "GKE_METADATA"
+      }
+      shielded_instance_config {
+        enable_secure_boot          = true
+        enable_integrity_monitoring = true
+      }
     }
   }
 
@@ -227,14 +291,23 @@ resource "google_container_cluster" "n8n" {
   resource_labels = local.gcp_labels
 
   # GKE reports the remaining node pool's config as the cluster's node_config
-  # once the default pool is removed, so resource_labels set on
+  # once the default pool is removed (gke_no_default_pool == true) or
+  # deleted by remove_default_node_pool (false), so resource_labels set on
   # google_container_node_pool.n8n (e.g. goog-partner-solution) show up here
-  # and the cluster would plan to strip them on every run. Applying that diff
-  # fails with "Node pool \"default-pool\" not found on update", because the
-  # provider sends cluster node_config changes to the deleted default pool.
-  # The node pool owns these labels, so the cluster template ignores them.
+  # and the cluster would plan to strip them on every run. Applying that
+  # diff fails with "Node pool \"default-pool\" not found on update",
+  # because the provider sends cluster node_config changes to the deleted
+  # default pool. The node pool owns these labels, so the cluster template
+  # ignores them.
+  #
+  # initial_node_count only matters when the cluster is created, but it is
+  # ForceNew: without ignoring it, a cluster created in the no-default-pool
+  # shape (stored as 0) would plan a replacement as soon as its inputs
+  # selected the legacy shape (for example gke_release_channel moving to
+  # STABLE with gke_min_master_version empty, which sends 1). Verified live:
+  # that flip plans an in-place channel change only.
   lifecycle {
-    ignore_changes = [node_config[0].resource_labels]
+    ignore_changes = [initial_node_count, node_config[0].resource_labels]
   }
 
   # PSA peering must exist before the cluster if Cloud SQL/Memorystore are

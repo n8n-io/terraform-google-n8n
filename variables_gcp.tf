@@ -1089,7 +1089,7 @@ variable "gke_release_channel" {
 }
 
 variable "gke_min_master_version" {
-  description = "Optional control-plane version prefix (e.g. \"1.32\"). Empty or null lets the release channel decide. Accepts a version like \"1.34\", \"1.34.5\", or \"1.34.5-gke.1234\", and GKE's \"latest\" and \"-\" aliases, which are passed through unchanged."
+  description = "Optional control-plane version prefix (e.g. \"1.32\"). Empty or null lets the release channel decide. Accepts a version like \"1.34\", \"1.34.5\", or \"1.34.5-gke.1234\", and GKE's \"latest\" and \"-\" aliases, which are passed through unchanged. Also selects how a new cluster is created: a version at or above 1.36.4-gke.1469000 (any \"1.37\"+ or \"1.36.5\"+ prefix, or \"1.36.4-gke.<build>\" with build >= 1469000) creates it without a default node pool; any other set value (including \"latest\") uses the older create-then-delete default pool, which still works but prints the provider's remove_default_node_pool deprecation warning. Empty, null, or \"-\" leave that choice to the channel: REGULAR, RAPID, and EXTENDED create without a default pool, STABLE uses the older path."
   type        = string
   default     = ""
 
