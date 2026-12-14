@@ -272,6 +272,15 @@ the window. If you clear both in the same apply, the module drops the whole
 cluster's existing exclusions back to GKE, so they stay in force until
 their `end_time`.
 
+Terraform cannot see an exclusion left behind this way: the next
+`terraform plan` shows `No changes`, because the module no longer manages a
+`maintenance_policy` block. Only the `gcloud ... --format='yaml(maintenancePolicy)'`
+command above shows it. To remove it, set `gke_maintenance_recurring_window`
+again with `gke_maintenance_exclusions = []`, apply, confirm `gcloud` lists
+no exclusions, then set the window back to `null` and apply. A live test
+on a module-managed cluster confirmed both the leftover exclusion and this
+recovery.
+
 **Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
 extended support) ends, the upgrade becomes mandatory: GKE force-upgrades
 nodes regardless of any exclusion. On `EXTENDED`, GKE also starts moving

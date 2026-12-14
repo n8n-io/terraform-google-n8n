@@ -125,7 +125,8 @@ this project adheres to the stability contract in
   and at most 90 days for each `"NO_UPGRADES"` exclusion. To remove
   exclusions, set `gke_maintenance_exclusions = []` and apply before you
   clear the window: clearing both in one apply leaves the cluster's existing
-  exclusions in place. Exclusions only delay upgrades: once a minor's
+  exclusions in place, and the next plan shows no changes, so only `gcloud`
+  reveals them (see `docs/troubleshooting.md` for the recovery). Exclusions only delay upgrades: once a minor's
   standard support (or, on `EXTENDED`, extended support) ends, GKE forces
   the upgrade, and an active `"NO_UPGRADES"` exclusion can defer that by at
   most 90 days.
