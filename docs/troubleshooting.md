@@ -277,9 +277,14 @@ Terraform cannot see an exclusion left behind this way: the next
 `maintenance_policy` block. Only the `gcloud ... --format='yaml(maintenancePolicy)'`
 command above shows it. To remove it, set `gke_maintenance_recurring_window`
 again with `gke_maintenance_exclusions = []`, apply, confirm `gcloud` lists
-no exclusions, then set the window back to `null` and apply. A live test
-on a module-managed cluster confirmed both the leftover exclusion and this
-recovery.
+no exclusions, then set the window back to `null` and apply.
+
+Live check (2026-12-14, `examples/small`, module-managed cluster on
+`1.36.6-gke.1146000`): clearing both inputs in one apply left a
+`NO_MINOR_UPGRADES` exclusion on the cluster while the next plan showed
+`No changes`. Setting the window again with `gke_maintenance_exclusions =
+[]` removed the exclusion, and clearing the window afterwards left GKE
+with an empty maintenance policy and a clean plan.
 
 **Limit:** once a minor's standard support (or, on the `EXTENDED` channel,
 extended support) ends, the upgrade becomes mandatory: GKE force-upgrades
@@ -337,7 +342,11 @@ not need to be listed.
   `gke_maintenance_exclusions` entry with `scope = "NO_MINOR_UPGRADES"`
   (set `gke_maintenance_recurring_window` too, since exclusions require
   one) so the current channel does not move the cluster to a newer minor, wait
-  until the target channel offers the cluster's minor, then switch.
+  until the target channel offers the cluster's minor, then switch. The
+  exclusion only holds until its `end_time`, so set an `end_time` that
+  covers the whole wait: once it passes, GKE can move the cluster to a
+  newer minor again. A `NO_MINOR_UPGRADES` exclusion cannot extend past
+  the end of support for the cluster's minor.
   Alternatively, keep the previous channel for now (for example
   `gke_release_channel = "REGULAR"`).
 

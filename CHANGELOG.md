@@ -154,8 +154,10 @@ this project adheres to the stability contract in
   not a downgrade, and GKE allows it only when the target channel offers
   the control plane's current *minor* version; otherwise the channel change
   is rejected. In that case, add a `"NO_MINOR_UPGRADES"` exclusion (with
-  `gke_maintenance_recurring_window` set, which exclusions require), wait
-  until `STABLE` offers the cluster's minor, then switch, or set
+  `gke_maintenance_recurring_window` set, which exclusions require) whose
+  `end_time` covers the whole wait, since GKE can move the cluster to a
+  newer minor once it passes, wait until `STABLE` offers the cluster's
+  minor, then switch, or set
   `gke_release_channel = "REGULAR"` for now. A live check on a cluster whose exact
   version was not in `STABLE`'s valid-version list (same minor, newer patch)
   accepted `REGULAR` to `STABLE` as an in-place change with no version
