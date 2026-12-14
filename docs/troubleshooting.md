@@ -325,8 +325,9 @@ not need to be listed.
 - If the target channel offers the current minor, apply the channel change.
   It does not change the cluster's version.
 - If it does not, GKE rejects the change. Add a
-  `gke_maintenance_exclusions` entry with `scope = "NO_MINOR_UPGRADES"` so
-  the current channel does not move the cluster to a newer minor, wait
+  `gke_maintenance_exclusions` entry with `scope = "NO_MINOR_UPGRADES"`
+  (set `gke_maintenance_recurring_window` too, since exclusions require
+  one) so the current channel does not move the cluster to a newer minor, wait
   until the target channel offers the cluster's minor, then switch.
   Alternatively, keep the previous channel for now (for example
   `gke_release_channel = "REGULAR"`).

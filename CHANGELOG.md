@@ -152,7 +152,8 @@ this project adheres to the stability contract in
   **Upgrade note:** moving to a slower channel is documented by Google as
   not a downgrade, and GKE allows it only when the target channel offers
   the control plane's current *minor* version; otherwise the channel change
-  is rejected. In that case, add a `"NO_MINOR_UPGRADES"` exclusion, wait
+  is rejected. In that case, add a `"NO_MINOR_UPGRADES"` exclusion (with
+  `gke_maintenance_recurring_window` set, which exclusions require), wait
   until `STABLE` offers the cluster's minor, then switch, or set
   `gke_release_channel = "REGULAR"` for now. A live check on a cluster whose exact
   version was not in `STABLE`'s valid-version list (same minor, newer patch)
@@ -168,7 +169,9 @@ this project adheres to the stability contract in
   accepts `"RAPID"`, `"REGULAR"`, `"STABLE"`, or `"EXTENDED"`. A caller
   relying on `"UNSPECIFIED"` to pin a version must pick a channel and use
   `gke_maintenance_exclusions` (`scope = "NO_MINOR_UPGRADES"` or
-  `"NO_MINOR_OR_NODE_UPGRADES"`) to hold it for a limited period instead.
+  `"NO_MINOR_OR_NODE_UPGRADES"`), together with the
+  `gke_maintenance_recurring_window` that exclusions require, to hold it
+  for a limited period instead.
   The hold is not indefinite: once the minor's support ends, GKE forces the
   upgrade, and a `"NO_UPGRADES"` exclusion can defer that by at most 90
   days. `EXTENDED` is now documented: it gives a minor about 10 more months
