@@ -550,6 +550,72 @@ the render outright, naming the key, rather than silently ignoring it:
   itself deciding whether Python runs; see
   [Python task runner support follows the runner image](#python-task-runner-support-follows-the-runner-image).
 
+## Google provider floor raised to ~> 8.9
+
+**Breaking, every caller of the root module:** the `google` and
+`google-beta` providers must now be `~> 8.9` (was `~> 8.0`), even with
+`create_gke = false`. From provider 8.9.0, `remove_default_node_pool` is
+deprecated, and the module uses the replacement: it creates the cluster
+without a default node pool when the control-plane version supports it
+(n8n-io/terraform-google-n8n#55).
+
+What to change:
+
+1. Change a root-module constraint only if it admits no version from
+   8.9.0 up to (but not including) 9.0.0, for example `< 8.9` or an exact
+   pin to 8.8.0. `~> 8.0` and an exact pin to 8.9.0 or later already work.
+2. Run `terraform init -upgrade`. Your lock file must select 8.9.0 or
+   later for both `google` and `google-beta`. Review the whole lock file
+   diff, because other providers can move too.
+3. Run `terraform plan` and read it before you apply.
+
+What to expect on the first plan:
+
+- **`gke_release_channel` is `REGULAR`, `RAPID`, or `EXTENDED` with no
+  `gke_min_master_version`:** the cluster moves to the new shape. The plan
+  shows one in-place change on `google_container_cluster.n8n`,
+  `remove_default_node_pool = true -> null`, and no replacement. GKE
+  already deleted the default pool when the cluster was created. Verified
+  live on a cluster created by the previous module code on provider 8.7.0.
+- **`STABLE` (the default) with no `gke_min_master_version`:** the module
+  keeps the legacy shape, so the plan shows no default node pool change,
+  and `terraform plan` still prints the provider's deprecation warning for
+  `remove_default_node_pool`. `STABLE`'s default control-plane version was
+  below `1.36.4-gke.1469000`, the version the new shape needs, when this
+  was checked.
+- **`gke_min_master_version` set:** it decides the shape on every channel,
+  because the provider creates the cluster at that version. See
+  `docs/versioning.md` for the exact rule.
+
+`terraform validate` no longer prints the deprecation warning in either
+shape. Terraform's validate-time scan only flags a literal value, not the
+conditional the module now uses. `terraform plan` shows it for the legacy
+shape.
+
+Changing the channel or `gke_min_master_version` later, so the cluster
+moves between shapes, plans no replacement: `initial_node_count` matters
+only at creation and is in `lifecycle.ignore_changes`. Verified live.
+
+### Rolling back
+
+The risk depends on the `initial_node_count` stored in state, not on when
+the cluster was created. A cluster created in the new shape stores `0`.
+Earlier module versions send `1` and do not ignore it, so `terraform plan`
+shows `initial_node_count = 0 -> 1 # forces replacement` on
+`google_container_cluster.n8n`. A cluster that stores `1` (created before
+this change, or created by this version in the legacy shape, such as the
+default `STABLE` channel) has no replacement from this field.
+
+Before you roll back, run `terraform plan -out=rollback.tfplan` with the
+earlier module version and read `terraform show rollback.tfplan`. Stop if
+it shows any replacement. `gke_deletion_protection = true` (the default)
+makes a cluster replacement fail instead of destroying the cluster, but it
+does not protect the separately managed node pool, and a failed apply can
+leave other changes applied. Do not turn deletion protection off to get
+past it. Keep the previous lock file and a backup of the state.
+
+Not verified: a cluster created on provider 6.x.
+
 ## Google provider floor raised to ~> 8.0
 
 **Breaking, every caller of the root module:** the `google` and `google-beta`
@@ -656,39 +722,6 @@ Not verified: a `psa_connection_abandon_on_destroy = false` deployment
 upgraded from 6.x state, turning `gke_enable_private_nodes` off on 8.x,
 `REMOVE_PEERING` (the module does not use it yet), and any API-side default
 that Google may add for existing resources after the upgrade.
-
-Resolved for most deployments: from provider 8.9.0 through this module's
-own `~> 8.9` floor (n8n-io/terraform-google-n8n#55), `gke.tf` no longer
-hardcodes `remove_default_node_pool`/`initial_node_count`, or the
-cluster-level `node_config` block. `local.gke_no_default_pool` is true for
-`gke_release_channel` values `REGULAR`, `RAPID`, and `EXTENDED` (their own
-defaults are already at or above the floor), and for `STABLE`/`UNSPECIFIED`
-only when `gke_min_master_version` is set to a fully-qualified
-`1.<minor>.<patch>-gke.<build>` version that resolves at or above
-`1.36.4-gke.1469000`; a bare prefix such as `1.36` or `1.36.4` does not
-qualify on its own, because GKE can still resolve it to a patch/build below
-the floor. In that (common) `true` case, `terraform plan` no longer prints
-the deprecation warning (`terraform validate` never prints it for this
-attribute, in either case: Terraform's `validate`-time deprecation scan
-only matches a literal constant assignment, not a conditional expression).
-On an existing cluster, upgrading to this module version does not replace
-`google_container_cluster.n8n`: the default node pool was already deleted
-by `remove_default_node_pool = true` on the first apply. Moving from the
-pre-#55 legacy shape into the `true` branch does show one harmless,
-one-time in-place change, though: `remove_default_node_pool = true ->
-null`. **Verified live**; see [`docs/build-time-decisions.md`](./build-time-decisions.md)
-for the diff-suppression and `Optional`/`Computed` mechanics behind it, why
-no further plan shows that change again, and which provider/state
-combinations were actually tested. A *new* cluster instead takes the
-no-default-pool create path, which needs GKE `1.36.4-gke.1469000` or
-later. `STABLE`'s own default control-plane version is currently below
-that floor, so `gke_release_channel = "STABLE"` (or `"UNSPECIFIED"`) with
-`gke_min_master_version` left empty, or pinned to anything that does not
-parse at or above `1.36.4-gke.1469000`, still falls back to the pre-#55
-legacy shape and still prints the deprecation warning; set an explicit
-`gke_min_master_version` that resolves to `1.36.4-gke.1469000` or later,
-or use `REGULAR`/`RAPID`/`EXTENDED`, to get the no-default-pool shape on
-`STABLE` too.
 
 ## Moving from KEDA chart 2.20.1 to 2.21.0
 

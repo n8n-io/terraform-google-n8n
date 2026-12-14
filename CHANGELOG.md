@@ -320,6 +320,38 @@ this project adheres to the stability contract in
   remain mutually exclusive. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#license-no-longer-requires-its-own-secret-alongside-an-existing-core-secret).
 
+- **Breaking:** the `hashicorp/google` and `hashicorp/google-beta` floor
+  is now `~> 8.9` (was `~> 8.0`), in the root module and every example.
+  From provider 8.9.0, `remove_default_node_pool` is deprecated.
+  `google_container_cluster.n8n` now uses the replacement: it creates the
+  cluster without a default node pool (no `remove_default_node_pool`,
+  `initial_node_count`, or cluster-level `node_config`) when the
+  control-plane version is known to be `1.36.4-gke.1469000` or later, the
+  minimum GKE needs for that. A set `gke_min_master_version` decides on
+  every channel, because the provider creates the cluster at that version.
+  With it empty, `null`, or `"-"`, `REGULAR`, `RAPID`, and `EXTENDED` use
+  the new shape and `STABLE` (the default) keeps the legacy
+  create-then-delete shape, whose default version was below the minimum
+  when checked. The legacy shape still prints the provider's deprecation
+  warning in `terraform plan`. `initial_node_count` is now in
+  `lifecycle.ignore_changes`, so moving an existing cluster between shapes
+  never plans a replacement (n8n-io/terraform-google-n8n#55).
+
+  **Upgrade note:** change a root-module constraint only if it admits no
+  version from 8.9.0 up to 9.0.0 (`~> 8.0` already works), then run
+  `terraform init -upgrade` so the lock file selects 8.9.0 or later for
+  both providers, and review the whole lock file diff. An existing cluster
+  that moves to the new shape plans one in-place change,
+  `remove_default_node_pool = true -> null`, and no replacement (verified
+  live from a cluster created on provider 8.7.0). An existing cluster that
+  stays on the legacy shape, such as `STABLE` with no
+  `gke_min_master_version`, has no default node pool change. Rolling back
+  the module plans a cluster replacement when state stores
+  `initial_node_count = 0` (a cluster created in the new shape);
+  `gke_deletion_protection` blocks that by default, so read the plan and
+  stop on any replacement. See "Google provider floor
+  raised to ~> 8.9" in `docs/upgrading-n8n.md`.
+
 ### Removed
 
 - **Breaking:** `n8n_worker_concurrency` is removed, along with
@@ -412,55 +444,6 @@ this project adheres to the stability contract in
   rejected, a malformed reply, a TLS handshake against a plaintext
   listener, a refused connection, and the `*_FILE`/cluster-mode
   short-circuits).
-- **`hashicorp/google`/`hashicorp/google-beta` floor raised from `~> 8.0` to
-  `~> 8.9`.** `google_container_cluster.n8n` (`gke.tf`) now gates
-  `remove_default_node_pool`/`initial_node_count`/the cluster-level
-  `node_config` block on a new `local.gke_no_default_pool`: when true
-  (`gke_release_channel` is `REGULAR`, `RAPID`, or `EXTENDED`, or it is
-  `STABLE`/`UNSPECIFIED` with `gke_min_master_version` set to a
-  fully-qualified `1.<minor>.<patch>-gke.<build>` version parsing at or
-  above `1.36.4-gke.1469000`), all three are omitted and the cluster is
-  created without a default node pool at all, the provider's documented
-  replacement for `remove_default_node_pool` (deprecated from 8.9.0); when
-  false (`STABLE`/`UNSPECIFIED` left empty, or a prefix/build that does not
-  meet that floor - whose own default control-plane version is currently
-  below the floor the no-default-pool path needs), the pre-#55 legacy shape
-  is used instead and still prints the provider's deprecation warning
-  (n8n-io/terraform-google-n8n#55). `terraform plan` no longer prints that
-  warning in the common (`true`) case; `terraform validate` never prints it
-  either way for this attribute now, since Terraform's `validate`-time
-  deprecation scan only matches a literal constant assignment, not a
-  conditional expression - `terraform plan` is the one that evaluates
-  `local.gke_no_default_pool` and reflects it correctly (verified directly
-  against both branches). On an existing cluster this plans no destructive
-  change in either steady-state branch: the default pool was already
-  removed/deleted on the first apply either way, and the `false` branch
-  resends the same literal values the cluster already has in state. The
-  `true` branch does show one harmless, one-time in-place change on a
-  cluster that still has the old fields set:
-  `remove_default_node_pool = true -> null` (see
-  `docs/build-time-decisions.md` for the diff-suppression and
-  `Optional`/`Computed` mechanics this relies on, and `docs/upgrading-n8n.md`
-  for the full note). Switching `gke_release_channel`/`gke_min_master_version`
-  so an existing cluster moves between the two branches plans no
-  replacement, because `initial_node_count` (ForceNew, only meaningful at
-  creation) is in `lifecycle.ignore_changes`; verified live on a cluster
-  created in the no-default-pool shape. **Verified live on 2026-12-08**:
-  (1) a cluster created by the previous module code on google provider
-  8.7.0 (`1.36.4-gke.2377003`, `REGULAR`) upgraded with a plan of `0 to
-  add, 1 to change, 0 to destroy`, the one in-place change being
-  `remove_default_node_pool = true -> null`, and a clean plan after; (2) a
-  fresh cluster created by this code in the no-default-pool shape applied
-  cleanly with `initial_node_count = 0` and a clean second plan. Not
-  tested: a cluster created on provider 6.x.
-  **Checkov:** `CKV_GCP_69` ("Ensure the GKE Metadata Server
-  is Enabled") fails on `google_container_cluster.n8n` in the `true` branch,
-  because it has no `node_config` to inspect (its sibling checks
-  `CKV_GCP_68`/`CKV_GCP_72` return `UNKNOWN`, not `FAILED`, for the same
-  absence, deferring to the managed node pool's own `node_config`, which
-  still sets `workload_metadata_config` unchanged). Suppressed with an
-  inline `checkov:skip=CKV_GCP_69` on `google_container_cluster.n8n`; see
-  `gke.tf`'s resource comment for the reasoning.
 
 ## [0.2.0] - 2026-10-31
 
