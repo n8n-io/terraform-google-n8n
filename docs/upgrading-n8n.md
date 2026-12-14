@@ -67,8 +67,11 @@ before picking up a newer chart pin.
   to keep the old limit. See
   [Task runner timeout follows n8n's own default](#task-runner-timeout-follows-n8ns-own-default).
 - **Workers run 10 executions at a time by default**, not 100
-  (`n8n_execution_concurrency_limit` now defaults to `-1`). Set
-  `n8n_execution_concurrency_limit = 100` to keep the old ceiling. See
+  (`n8n_execution_concurrency_limit` now defaults to `-1`). If you left the
+  limit at its default, set `n8n_execution_concurrency_limit = 100` to keep
+  the old ceiling, and
+  remove `n8n_worker_concurrency` if you set it: the two can no longer be
+  combined. See
   [`n8n_worker_concurrency` and `n8n_execution_concurrency_limit` are mutually exclusive](#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive).
 - **The task runner token moves to its own Secret**,
   `n8n-task-runner-token`. See
@@ -422,6 +425,33 @@ now defaults to `-1`** (n8n's own "unlimited" sentinel, was `100`), so a
 worker you leave at both defaults now runs at n8n's own built-in
 concurrency of 10 instead of the `100` this module previously pinned. Set
 `n8n_execution_concurrency_limit = 100` to keep the old ceiling.
+
+#### Keeping your 0.2.0 concurrency
+
+In 0.2.0, the production limit always won: n8n ignored
+`n8n_worker_concurrency` whenever `n8n_execution_concurrency_limit` was not
+`-1`, and the limit defaulted to `100`. Find the row that matches your 0.2.0
+configuration. The table covers the chart's default worker Deployment and
+assumes no `N8N_CONCURRENCY_PRODUCTION_LIMIT` in your extra env inputs:
+
+| Your 0.2.0 configuration | 0.2.0 effective concurrency | What to set now |
+| --- | --- | --- |
+| Neither input set | 100 | `n8n_execution_concurrency_limit = 100` |
+| Only `n8n_execution_concurrency_limit` set | The limit (10 at `-1`) | No change |
+| Only `n8n_worker_concurrency` set | 100 (the default limit) | Remove `n8n_worker_concurrency` and set `n8n_execution_concurrency_limit = 100` |
+| Both set, limit not `-1` (for example 0.2.0's `examples/medium`, 15 and 200, or `examples/large`, 20 and 400) | The limit | Remove `n8n_worker_concurrency` and keep the limit |
+| `n8n_worker_concurrency` set and the limit at `-1` | `n8n_worker_concurrency` | No change |
+
+The third row needs attention: it plans cleanly without changes, but the
+default worker then runs at your `n8n_worker_concurrency` value instead of
+100.
+
+Worker pools work differently. In 0.2.0, with the limit at `-1`, each pool
+ran at its own `concurrency`, or inherited `n8n_worker_concurrency`. Both
+are gone for pools: `n8n_worker_concurrency` now reaches only the default
+worker Deployment, and pools take the limit, or n8n's own default of 10.
+There is no typed input for a different per-pool value. A stock chart 2.x
+does not render pools at all (see `examples/worker-pools/README.md`).
 
 ### Every pod rolls once
 
