@@ -70,8 +70,10 @@ check "gke_references_ignored_when_managed" {
 check "gke_tuning_ignored_when_existing" {
   assert {
     condition = var.create_gke || (
-      var.gke_release_channel == "REGULAR" &&
+      var.gke_release_channel == "STABLE" &&
       var.gke_min_master_version == "" &&
+      var.gke_maintenance_recurring_window == null &&
+      length(var.gke_maintenance_exclusions) == 0 &&
       var.gke_deletion_protection == true &&
       var.gke_enable_private_nodes == true &&
       var.gke_node_type == "e2-standard-4" &&
@@ -83,7 +85,7 @@ check "gke_tuning_ignored_when_existing" {
       var.gke_enable_private_endpoint == false &&
       var.gke_security_group == null
     )
-    error_message = "create_gke is false, but one or more managed-GKE tuning variables (gke_release_channel, gke_min_master_version, gke_deletion_protection, gke_enable_private_nodes, gke_node_type, gke_node_min_per_zone, gke_node_max_per_zone, gke_node_disk_size_gb, gke_node_disk_type, gke_secret_manager_addon_enabled, gke_enable_private_endpoint, gke_security_group) differ from their defaults. These are ignored when deploying onto an existing cluster; configure the existing cluster's node pools, Secret Manager CSI driver add-on, control-plane endpoint, and RBAC-via-Groups out of band instead."
+    error_message = "create_gke is false, but one or more managed-GKE tuning variables (gke_release_channel, gke_min_master_version, gke_maintenance_recurring_window, gke_maintenance_exclusions, gke_deletion_protection, gke_enable_private_nodes, gke_node_type, gke_node_min_per_zone, gke_node_max_per_zone, gke_node_disk_size_gb, gke_node_disk_type, gke_secret_manager_addon_enabled, gke_enable_private_endpoint, gke_security_group) differ from their defaults. These are ignored when deploying onto an existing cluster; configure the existing cluster's node pools, maintenance policy, Secret Manager CSI driver add-on, control-plane endpoint, and RBAC-via-Groups out of band instead."
   }
 }
 
