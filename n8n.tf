@@ -1211,9 +1211,17 @@ resource "kubernetes_ingress_v1" "n8n" {
 
   wait_for_load_balancer = true
 
+  # delete is generous because GKE's Ingress controller holds the Ingress
+  # with a finalizer until it has removed the L7 load balancer, which
+  # regularly takes longer than 5 minutes. The 5-minute value this replaced
+  # ended the first destroy with "Ingress ... still exists". 20m matches the
+  # current provider default and terraform-aws-n8n, and is set explicitly so
+  # a provider release cannot change it. Changing a timeout plans an in-place
+  # update that rewrites the whole Ingress object; see
+  # docs/destroy-cleanup.md ("Ingress still exists").
   timeouts {
     create = "15m"
-    delete = "5m"
+    delete = "20m"
   }
 
   depends_on = [

@@ -78,6 +78,14 @@ run "defaults_create_managed_ingress_resources" {
     error_message = "create_ingress defaults to true and must create the load-balancer teardown delay."
   }
 
+  # GKE holds the Ingress behind a finalizer until the L7 load balancer is
+  # gone, which can take longer than 5 minutes; a shorter delete timeout ends
+  # the first destroy with "Ingress ... still exists" (#84).
+  assert {
+    condition     = kubernetes_ingress_v1.n8n[0].timeouts.delete == "20m" && kubernetes_ingress_v1.n8n[0].timeouts.create == "15m"
+    error_message = "kubernetes_ingress_v1.n8n must wait 20m on delete (GKE load-balancer cleanup behind the Ingress finalizer) and 15m on create."
+  }
+
 }
 
 # ── create_ingress = false omits every managed ingress resource ──────────────

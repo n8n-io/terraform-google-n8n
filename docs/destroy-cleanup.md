@@ -38,7 +38,11 @@ terraform apply -auto-approve \
   -var gke_deletion_protection=false \
   -var postgres_deletion_protection=false \
   -var gcs_force_destroy=true
+```
 
+If that apply updated `kubernetes_ingress_v1.n8n` (for example the first apply after an upgrade that changed its timeouts), confirm GKE's finalizer is back on the Ingress before you destroy; see [Ingress still exists](#ingress-still-exists). Then destroy:
+
+```bash
 terraform destroy -auto-approve \
   -var gke_deletion_protection=false \
   -var postgres_deletion_protection=false \
@@ -164,6 +168,22 @@ By default (`psa_connection_abandon_on_destroy = true`) `terraform destroy` does
 Recreating the connection may require the original allocated range name, since a service producer that still tracks the previous connection can reject a new one that uses a different range. Do not set the provider's `update_on_creation_fail`: its fallback carries the same range-replacement risk and runs without a plan to inspect.
 
 **Opting out:** `psa_connection_abandon_on_destroy = false` sets `deletion_policy = "DELETE"` so the provider calls the servicenetworking delete API. Because the module always sets `deletion_policy` on this resource, a `deletion_policy` set in your `google` provider block (provider 8.x) does not apply to it after a normal apply. State upgraded from 6.x with no policy is the exception: a refresh fills it from the provider-level value (or `"DELETE"` if none is set), so run a normal apply before destroy (see `docs/upgrading-n8n.md`). Expect the producer-in-use error above unless enough time has passed since the data services were deleted. Google provider 8.1 and later add `deletion_policy = "REMOVE_PEERING"`, which removes the peering only when that API delete is refused specifically because service producer resources still use the connection; other delete failures still surface as errors. The module does not use it yet: it changes destroy behavior, so it needs its own live destroy check.
+
+### Ingress still exists
+
+**Symptom:** `kubernetes_ingress_v1.n8n` fails on destroy with `Ingress (<namespace>/<name>) still exists`.
+
+**Cause:** GKE's Ingress controller keeps the Ingress behind a finalizer until it has removed the L7 load balancer. The module waits up to 20 minutes. A deployment applied with an earlier module version, which waited 5 minutes, switches to 20 minutes on its next `terraform apply`; `terraform destroy` uses the timeout stored in state, so apply first.
+
+**Upgrading:** that first apply plans an in-place update of `kubernetes_ingress_v1.n8n` (`timeouts`). The Kubernetes provider sends the whole Ingress object on an update, so the update removes the finalizer, and can remove controller annotations that are not in the module's configuration, until GKE's controller adds them back. If the Ingress is deleted in that window, Terraform no longer waits for the load balancer cleanup. Run this apply as a normal upgrade, separate from teardown. If you upgrade and destroy in one session (for example with the apply in [Deletion protection](#deletion-protection)), confirm the finalizer is back before you run `terraform destroy`:
+
+```bash
+kubectl get ingress n8n-ingress -n "$NS" -o jsonpath='{.metadata.finalizers}'
+```
+
+Proceed only when the list contains `networking.gke.io/ingress-finalizer` or `networking.gke.io/ingress-finalizer-V2`. If neither appears, wait a minute and check again. If neither appears after several minutes, stop and check the Ingress events (`kubectl describe ingress n8n-ingress -n "$NS"`) before you destroy.
+
+**Fix:** Kubernetes keeps deleting the Ingress after Terraform stops waiting. Re-run `terraform destroy` with the same variables.
 
 ### Namespace stuck in Terminating
 
