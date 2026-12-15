@@ -414,13 +414,14 @@ Accordingly, `n8n_worker_concurrency` now defaults to `null` (was `10`; no
 that sets it while `n8n_execution_concurrency_limit` is not `-1`. Pick one:
 
 - `n8n_execution_concurrency_limit = <n>` (and `n8n_worker_concurrency`
-  unset) caps every worker, pool workers included, at `<n>`.
+  unset) caps every worker that reads `env.worker` at `<n>`. Worker pools
+  may not; see below.
 - `n8n_worker_concurrency = <n>` with `n8n_execution_concurrency_limit`
   left at `-1` sets an explicit `--concurrency` on the chart's default
   worker Deployment, with no production limit.
 
-`n8n_worker_pools[*].concurrency` is removed; pools take the production
-limit, or n8n's own default. Separately, **`n8n_execution_concurrency_limit`
+`n8n_worker_pools[*].concurrency` is removed (see below for what pools run
+at now). Separately, **`n8n_execution_concurrency_limit`
 now defaults to `-1`** (n8n's own "unlimited" sentinel, was `100`), so a
 worker you leave at both defaults now runs at n8n's own built-in
 concurrency of 10 instead of the `100` this module previously pinned. Set
@@ -449,9 +450,13 @@ default worker then runs at your `n8n_worker_concurrency` value instead of
 Worker pools work differently. In 0.2.0, with the limit at `-1`, each pool
 ran at its own `concurrency`, or inherited `n8n_worker_concurrency`. Both
 are gone for pools: `n8n_worker_concurrency` now reaches only the default
-worker Deployment, and pools take the limit, or n8n's own default of 10.
-There is no typed input for a different per-pool value. A stock chart 2.x
-does not render pools at all (see `examples/worker-pools/README.md`).
+worker Deployment. The module sends `n8n_execution_concurrency_limit` only
+in `env.worker`, and the only published pool chart build (a pre-2.0
+preview) ignores `env.worker`. Pools on that build run at n8n's own default
+of 10 unless a pool's own `extra_env` sets
+`N8N_CONCURRENCY_PRODUCTION_LIMIT`. There is no typed input for a per-pool
+value. A stock chart 2.x does not render pools at all (see
+`examples/worker-pools/README.md`).
 
 ### Every pod rolls once
 

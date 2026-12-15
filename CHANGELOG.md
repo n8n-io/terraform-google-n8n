@@ -373,10 +373,12 @@ this project adheres to the stability contract in
   fails the render if a worker's `--concurrency` flag is set together with
   `N8N_CONCURRENCY_PRODUCTION_LIMIT` in queue mode, which this module always
   runs, and n8n applies the production limit as each worker's concurrency
-  directly in that case. Without an `N8N_CONCURRENCY_PRODUCTION_LIMIT`
-  extra-env override, pools take `n8n_execution_concurrency_limit`, or
-  n8n's own default of 10; they no longer inherit `n8n_worker_concurrency`
-  either. terraform-aws-n8n still has a per-pool
+  directly in that case. Pools no longer inherit `n8n_worker_concurrency`
+  either. The module sends `n8n_execution_concurrency_limit` only in
+  `env.worker`, which the only published pool chart build (a pre-2.0
+  preview) ignores, so pools run at n8n's own default of 10 unless a
+  pool's own `extra_env` sets `N8N_CONCURRENCY_PRODUCTION_LIMIT`.
+  terraform-aws-n8n still has a per-pool
   concurrency field. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive).
 
