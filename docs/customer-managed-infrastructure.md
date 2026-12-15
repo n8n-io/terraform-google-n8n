@@ -152,7 +152,13 @@ consume the same effective host/port/TLS/username/password-secret
 coordinates regardless of ownership (`locals.tf`). With
 `n8n_worker_keda_enabled = true`, KEDA's `TriggerAuthentication` is created
 when any password source or `redis_username` is present, not only for
-managed AUTH, so KEDA connects as the same ACL user as n8n; managed
+managed AUTH, so KEDA receives the same credentials as n8n. KEDA 2.21 (the
+`keda_chart_version` default) sends no Redis `AUTH` for a username without a
+password. With `redis_username` alone, n8n authenticates as that user but
+KEDA's scaler does not authenticate, so scaling works only if Redis lets an
+unauthenticated connection read the queue keys. For KEDA to authenticate as
+the named ACL user, give that user a password and supply it through
+`redis_password_secret_ref` (or `redis_password`). Managed
 Memorystore with `redis_transit_encryption_enabled = true` also gets one, to
 carry Google's private CA. With `create_kubernetes_resources = false` the
 module only publishes it as `n8n_keda_trigger_authentication_manifest`, for

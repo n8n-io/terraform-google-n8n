@@ -444,7 +444,7 @@ variable "redis_tls_enabled" {
 }
 
 variable "redis_username" {
-  description = "Optional ACL username for the external Redis host (Redis 6+ ACL-compatible services). Ignored when create_redis_instance = true. Passed to n8n as a plain chart value and wrapped in a module-managed Secret purely so KEDA's TriggerAuthentication can reference it too."
+  description = "Optional ACL username for the external Redis host (Redis 6+ ACL-compatible services). Ignored when create_redis_instance = true. Passed to n8n as a plain chart value and wrapped in a module-managed Secret purely so KEDA's TriggerAuthentication can reference it too. KEDA 2.21 (the keda_chart_version default) sends Redis AUTH only with a password: with a username and no password source, n8n authenticates as this username but KEDA's scaler does not authenticate, so scaling then works only if Redis lets an unauthenticated connection read the queue keys. Give the ACL user a password (redis_password_secret_ref or redis_password) for both to authenticate as it."
   type        = string
   default     = null
 }

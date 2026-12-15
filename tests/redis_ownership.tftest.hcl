@@ -331,7 +331,7 @@ run "external_redis_username_only_creates_trigger_authentication" {
 
   assert {
     condition     = length(kubectl_manifest.redis_trigger_auth) == 1
-    error_message = "An external ACL username must produce a KEDA TriggerAuthentication so the scaler connects as that user."
+    error_message = "An external ACL username must produce a KEDA TriggerAuthentication that hands the scaler the username."
   }
 
   assert {

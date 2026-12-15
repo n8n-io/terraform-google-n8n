@@ -361,8 +361,8 @@ fi
 # TriggerAuthentication (n8n.tf, keda.tf), never as trigger metadata, and
 # worker-pools.tf attaches the same reference to every pool's
 # queueMode.workerGroups[].keda block, so a pool's triggers must name the
-# same TriggerAuthentication the default worker's do (or none, when neither
-# a password Secret nor a managed CA exists).
+# same TriggerAuthentication the default worker's do (or none, when there is
+# no password Secret, external ACL username or managed CA).
 DEFAULT_SO="${RELEASE_NAME}-worker"
 if [[ -z "$(scaledobject_json "$DEFAULT_SO")" ]]; then
   fail "ScaledObject $DEFAULT_SO not found; cannot establish the default worker's Redis TLS baseline for pool comparison"

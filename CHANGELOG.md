@@ -392,12 +392,18 @@ this project adheres to the stability contract in
   required.
 - External Redis with `redis_username` but no password and no TLS now gets the
   KEDA `TriggerAuthentication` (`n8n-redis-auth`), and the default worker's and
-  worker pools' triggers reference it, so KEDA's Redis scaler connects as the
-  same ACL user as n8n instead of the default user. With
-  `create_kubernetes_resources = false` and `n8n_worker_keda_enabled = true`,
-  `n8n_keda_trigger_authentication_manifest` is no longer null on that path:
-  create the `n8n-redis-username-secret` Secret (key `username`), then apply
-  the manifest. No state migration required.
+  worker pools' triggers reference it, so KEDA receives the same username as
+  n8n. KEDA 2.21 (the `keda_chart_version` default) sends no Redis `AUTH`
+  for a username without a password, so on this path the scaler does not
+  authenticate: scaling works only if Redis lets an unauthenticated
+  connection read the queue keys. For KEDA to authenticate as the named ACL
+  user, give that user a password and set `redis_password_secret_ref` (or
+  `redis_password`).
+  With `create_kubernetes_resources = false` and
+  `n8n_worker_keda_enabled = true`, `n8n_keda_trigger_authentication_manifest`
+  is no longer null on that path: create the `n8n-redis-username-secret`
+  Secret (key `username`), then apply the manifest. No state migration
+  required.
 - `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
   directory (`TERRAFORM_DIR`, or the directory you run it from) before the
   one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer

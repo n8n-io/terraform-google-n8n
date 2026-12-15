@@ -2733,8 +2733,9 @@ run "worker_pools_with_external_redis_username_only_share_trigger_authentication
   command = plan
 
   # External Redis with a username but no password (a `nopass` ACL user): the
-  # TriggerAuthentication carries the username, so KEDA's scaler connects as
-  # the same user as n8n, and the pools reference it like the default worker.
+  # TriggerAuthentication carries the username, and the pools reference it
+  # like the default worker. KEDA 2.21 sends no AUTH without a password, so
+  # this proves the wiring only, not that the scaler runs as that user.
   # The username is never passed as trigger metadata.
   variables {
     n8n_chart_version     = "2.0.0-preview.workerpools.1"

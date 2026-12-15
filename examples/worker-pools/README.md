@@ -29,7 +29,7 @@ Use this example when some executions need different hardware or isolation: heav
 > guard either. Stay on module `0.2.0` for any deployment using
 > `n8n_worker_pools` until that changes.
 >
-> **Redis auth for pool scalers.** A pool's KEDA triggers reference the same `n8n-redis-auth` `TriggerAuthentication` the default worker's do whenever the module manages a Redis password Secret or a Memorystore instance with `redis_transit_encryption_enabled = true` (verified against the pre-2.0 `1.11.0-preview.workerpools.1` build's `queueMode.workerGroups[].keda.authenticationRef`, the shape most likely to carry over), and carry `enableTLS` by the same rule, so the two trigger sets agree by construction. `tests/scripts/verify-worker-pools.sh` compares both after apply.
+> **Redis auth for pool scalers.** A pool's KEDA triggers reference the same `n8n-redis-auth` `TriggerAuthentication` the default worker's do whenever Redis has a password source (module-managed or `redis_password_secret_ref`), an external `redis_username`, or a Memorystore instance with `redis_transit_encryption_enabled = true` (verified against the pre-2.0 `1.11.0-preview.workerpools.1` build's `queueMode.workerGroups[].keda.authenticationRef`, the shape most likely to carry over), and carry `enableTLS` by the same rule, so the two trigger sets agree by construction. `tests/scripts/verify-worker-pools.sh` compares both after apply.
 >
 > **KEDA is required.** The chart renders a pool's `ScaledObject` only while release-wide KEDA scaling is on and otherwise runs the pool at 1 replica, so `n8n_worker_pools` fails validation when `n8n_worker_keda_enabled = false`.
 

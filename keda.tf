@@ -1,8 +1,9 @@
 # ── KEDA Redis TriggerAuthentication ──────────────────────────────────────────
 # The KEDA Helm release itself is installed by modules/controllers
 # (controllers.tf). This file only wires the n8n-namespace TriggerAuthentication
-# that lets KEDA authenticate to Redis whenever a password or an ACL username
-# is present, whether the password comes from module-managed Memorystore AUTH
+# that hands KEDA the Redis credentials n8n uses whenever a password or an ACL
+# username is present (a username without a password sends no AUTH from KEDA,
+# see locals.tf), whether the password comes from module-managed Memorystore AUTH
 # or an external Redis host (direct value or existing Secret reference), and
 # trust the private service CA when module-managed Memorystore TLS is enabled
 # (see locals.tf's manage_redis_trigger_auth / effective_redis_password_secret_*).
