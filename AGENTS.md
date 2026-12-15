@@ -546,8 +546,8 @@ scripts/check-example-parity.sh
 # per-target loop below. See Taskfile.yml.
 
 # Version-currency reports (never auto-bump; see docs/versioning.md).
-# check-version-drift.sh compares the provider and chart pins against their
-# upstream sources (not the CI toolchain pins; check those by hand).
+# check-version-drift.sh compares the provider, chart and CI toolchain pins
+# against their upstream sources (exit 2 on a failed lookup, 0 on drift alone).
 # check-helm-chart-coverage.sh fails only if docs/helm-chart-coverage.md
 # drifts from the pinned chart's actual values.yaml. chart-values-diff.sh
 # is manual, run with a candidate version when picking up a chart bump:

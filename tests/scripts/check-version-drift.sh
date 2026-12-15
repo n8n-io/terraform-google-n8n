@@ -10,8 +10,13 @@
 # found" - a lookup that silently no-ops would be worse than not checking
 # at all, since it would look identical to "up to date".
 #
-# Requires: curl, python3, helm (for the KEDA chart repo lookup) on PATH.
-# No Google Cloud credentials needed.
+# Requires: curl, git, python3, helm (for the KEDA chart repo lookup) on PATH.
+# No Google Cloud credentials needed. GH_TOKEN (else GITHUB_TOKEN), when set,
+# is sent to api.github.com only, on curl's stdin so it never appears in argv
+# (the weekly workflow passes its token so lookups do not hit GitHub's
+# unauthenticated rate limit). A GitHub lookup that gets a non-200 response
+# prints a note with its HTTP status to stderr; a failed transfer prints
+# HTTP none.
 
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
@@ -155,6 +160,80 @@ print(sorted((e['version'] for e in entries), key=key)[-1])
   fi
 }
 check_keda_chart
+
+# ── CI toolchain (.github/workflows/terraform-tests.yml) ───────────────────
+# Exact pins, so any newer upstream release is drift.
+
+ci_workflow=".github/workflows/terraform-tests.yml"
+
+# workflow_env_pins, workflow_action_refs, git_latest_v_tag,
+# github_latest_release and api_get live in lib/drift-tags.sh, so their
+# parsing, failure and token handling are tested offline
+# (test-version-drift-tags.sh).
+
+# report_pin <display> <current> <latest>: compares ignoring a leading 'v'.
+report_pin() {
+  if [ "${2#v}" = "${3#v}" ]; then
+    report_ok "$1" "$2"
+  else
+    report_drift "$1" "$2" "$3"
+  fi
+}
+
+# check_tool <display> <ENV_NAME> <lookup command...>. A pin set in several
+# jobs (HELM_VERSION) must agree; differing values are an ERROR to align first.
+check_tool() {
+  local display="$1" var="$2" current latest
+  shift 2
+  current="$(workflow_env_pins "$ci_workflow" "$var")"
+  if [ -z "$current" ]; then
+    report_error "$display" "could not read ${var} from ${ci_workflow}"
+    return
+  fi
+  if [ "$(printf '%s\n' "$current" | wc -l)" -gt 1 ]; then
+    report_error "$display" "jobs pin different values ($(printf '%s' "$current" | tr '\n' ' ')); align them first"
+    return
+  fi
+  latest="$("$@")"
+  if [ -z "$latest" ]; then
+    report_error "$display" "upstream lookup ($*) failed"
+    return
+  fi
+  report_pin "$display" "$current" "$latest"
+}
+
+check_tool "Terraform CLI (TF_VERSION)"                TF_VERSION             github_latest_release hashicorp/terraform
+check_tool "tflint (TFLINT_VERSION)"                   TFLINT_VERSION         github_latest_release terraform-linters/tflint
+check_tool "terraform-docs (TERRAFORM_DOCS_VERSION)"   TERRAFORM_DOCS_VERSION github_latest_release terraform-docs/terraform-docs
+check_tool "Helm CLI (HELM_VERSION)"                   HELM_VERSION           github_latest_release helm/helm
+# Installed with `npm install -g markdownlint-cli2@...`; no GitHub Releases.
+check_tool "markdownlint-cli2 (MARKDOWNLINT_VERSION)"  MARKDOWNLINT_VERSION   npm_latest_version markdownlint-cli2
+
+# bridgecrewio/checkov-action stopped publishing GitHub Releases in 2022 (its
+# "latest" release is v12.1347.0) and now only pushes tags, so read the tags
+# with git ls-remote (git_latest_v_tag): no API call, no token, no rate
+# limit. version-drift.yml checks out with persist-credentials: false, so git
+# sends no job token either.
+check_checkov_action() {
+  local display="checkov (bridgecrewio/checkov-action ref)" current latest rc=0
+  current="$(workflow_action_refs "$ci_workflow" bridgecrewio/checkov-action)"
+  if [ -z "$current" ]; then
+    report_error "$display" "could not read the checkov-action ref from ${ci_workflow}"
+    return
+  fi
+  if [ "$(printf '%s\n' "$current" | wc -l)" -gt 1 ]; then
+    report_error "$display" "steps pin different refs ($(printf '%s' "$current" | tr '\n' ' ')); align them first"
+    return
+  fi
+  latest="$(git_latest_v_tag https://github.com/bridgecrewio/checkov-action.git)" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) report_error "$display" "bridgecrewio/checkov-action has no vX.Y.Z tag"; return ;;
+    *) report_error "$display" "git ls-remote tag lookup for bridgecrewio/checkov-action failed"; return ;;
+  esac
+  report_pin "$display" "$current" "$latest"
+}
+check_checkov_action
 
 # ── GKE release channel supported versions ─────────────────────────────────
 # This module tracks a release channel (gke_release_channel, default
