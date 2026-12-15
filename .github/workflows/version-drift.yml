@@ -20,6 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Neither step needs git credentials (gh reads GH_TOKEN), and the
+          # script's git ls-remote to github.com must stay anonymous.
+          persist-credentials: false
 
       - name: run tests/scripts/check-version-drift.sh
         id: drift

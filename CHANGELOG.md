@@ -22,8 +22,11 @@ this project adheres to the stability contract in
   sends it (or `GITHUB_TOKEN`) to `api.github.com` only, on curl's standard
   input rather than its command line, ignores `~/.curlrc` and redirects, and
   prints a non-200 status to stderr (`HTTP none` for a failed transfer).
+  The workflow checks out with `persist-credentials: false`, so the checkov
+  `git ls-remote` lookup is anonymous too.
   `tests/scripts/test-version-drift-tags.sh` covers the lookup against a stub
-  `curl`. Same lookup hardening as terraform-aws-n8n #232 and
+  `curl` and a retried request against real `curl` on a loopback server, and
+  the workflow pin parsers against a fixture. Same lookup hardening as terraform-aws-n8n #232 and
   terraform-azurerm-n8n #108.
 
 - `create_kubernetes_resources` (bool, default `true`): infrastructure-only

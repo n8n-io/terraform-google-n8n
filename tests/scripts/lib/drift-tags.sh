@@ -49,6 +49,39 @@ print(sorted(numbered, key=key)[-1])
 "
 }
 
+# workflow_env_pins <workflow-file> <NAME>
+# Prints every distinct value of a `NAME: value` line in a GitHub Actions
+# workflow, one per line, with surrounding single or double quotes and a
+# trailing `# comment` removed, so `'v1'`, `"v1"` and `v1` count as one
+# value. Commented-out lines and references such as `${{ env.NAME }}` (which
+# do not start with `NAME:`) are ignored. Prints nothing when NAME is unset.
+workflow_env_pins() {
+  sed -nE "s/^[[:space:]]*$2:[[:space:]]*[\"']?([^\"'[:space:]#]+)[\"']?.*/\1/p" "$1" | sort -u
+}
+
+# workflow_action_refs <workflow-file> <owner/repo>
+# Prints every distinct ref of a `uses: <owner/repo>@<ref>` step in a GitHub
+# Actions workflow, one per line, quotes stripped. A line counts only when it
+# starts with a `uses:` key (with or without a leading `- `), so a comment
+# that quotes the action is ignored. It is a line matcher, not a YAML parser:
+# a `uses:` line inside a `run: |` block would also count.
+workflow_action_refs() {
+  sed -nE "s|^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[\"']?$2@([^\"'[:space:]#]+).*|\2|p" "$1" | sort -u
+}
+
+# git_latest_v_tag <repo-url>
+# Prints the highest plain [v]X.Y.Z tag of a git repository, via
+# `git ls-remote --tags --refs`, with no API call and no token. Exits 2 when
+# ls-remote fails, even if it printed some tags first (a partial list could
+# miss the newest tag and read as OK), and 1 when no tag has that shape.
+# GIT_TERMINAL_PROMPT=0 stops a local run from waiting on a credential
+# prompt.
+git_latest_v_tag() {
+  local tags
+  tags="$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "$1" 2>/dev/null)" || return 2
+  printf '%s\n' "$tags" | sed 's#.*refs/tags/##' | latest_v_tag 2>/dev/null || return 1
+}
+
 # api_get <url> [curl args...]
 # Optional stdin: a curl config (e.g. an Authorization header), read via
 # -K - so a token never appears in argv. -q comes first so curl skips

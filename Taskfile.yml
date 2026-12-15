@@ -143,7 +143,7 @@ tasks:
       - ./tests/scripts/chart-values-diff.sh "{{.CANDIDATE}}"
 
   version-drift:
-    desc: Report every version pin that has fallen behind upstream (see docs/versioning.md). Never fails; requires curl and jq.
+    desc: Report every version pin that has fallen behind upstream (see docs/versioning.md). Drift alone exits 0; a failed lookup exits 2. Requires curl, git, helm and python3.
     cmds:
       - ./tests/scripts/check-version-drift.sh
 

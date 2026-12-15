@@ -166,14 +166,10 @@ check_keda_chart
 
 ci_workflow=".github/workflows/terraform-tests.yml"
 
-# workflow_env_pins <NAME>: every distinct `NAME: value` in the workflow,
-# quotes stripped, one per line.
-workflow_env_pins() {
-  sed -nE "s/^[[:space:]]*$1:[[:space:]]*\"?([^\"[:space:]]+)\"?.*/\1/p" "$ci_workflow" | sort -u
-}
-
-# github_latest_release and api_get live in lib/drift-tags.sh, so their token
-# handling is tested offline (test-version-drift-tags.sh).
+# workflow_env_pins, workflow_action_refs, git_latest_v_tag,
+# github_latest_release and api_get live in lib/drift-tags.sh, so their
+# parsing, failure and token handling are tested offline
+# (test-version-drift-tags.sh).
 
 # report_pin <display> <current> <latest>: compares ignoring a leading 'v'.
 report_pin() {
@@ -189,7 +185,7 @@ report_pin() {
 check_tool() {
   local display="$1" var="$2" current latest
   shift 2
-  current="$(workflow_env_pins "$var")"
+  current="$(workflow_env_pins "$ci_workflow" "$var")"
   if [ -z "$current" ]; then
     report_error "$display" "could not read ${var} from ${ci_workflow}"
     return
@@ -215,20 +211,26 @@ check_tool "markdownlint-cli2 (MARKDOWNLINT_VERSION)"  MARKDOWNLINT_VERSION   np
 
 # bridgecrewio/checkov-action stopped publishing GitHub Releases in 2022 (its
 # "latest" release is v12.1347.0) and now only pushes tags, so read the tags
-# with git ls-remote: no API call, no token, no rate limit.
+# with git ls-remote (git_latest_v_tag): no API call, no token, no rate
+# limit. version-drift.yml checks out with persist-credentials: false, so git
+# sends no job token either.
 check_checkov_action() {
-  local display="checkov (bridgecrewio/checkov-action ref)" current latest
-  current="$(sed -nE 's/.*uses:[[:space:]]*bridgecrewio\/checkov-action@([^[:space:]]+).*/\1/p' "$ci_workflow" | head -n1)"
+  local display="checkov (bridgecrewio/checkov-action ref)" current latest rc=0
+  current="$(workflow_action_refs "$ci_workflow" bridgecrewio/checkov-action)"
   if [ -z "$current" ]; then
     report_error "$display" "could not read the checkov-action ref from ${ci_workflow}"
     return
   fi
-  latest="$(git ls-remote --tags --refs https://github.com/bridgecrewio/checkov-action.git 2>/dev/null \
-    | sed 's#.*refs/tags/##' | latest_v_tag 2>/dev/null)"
-  if [ -z "$latest" ]; then
-    report_error "$display" "git ls-remote tag lookup for bridgecrewio/checkov-action failed"
+  if [ "$(printf '%s\n' "$current" | wc -l)" -gt 1 ]; then
+    report_error "$display" "steps pin different refs ($(printf '%s' "$current" | tr '\n' ' ')); align them first"
     return
   fi
+  latest="$(git_latest_v_tag https://github.com/bridgecrewio/checkov-action.git)" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) report_error "$display" "bridgecrewio/checkov-action has no vX.Y.Z tag"; return ;;
+    *) report_error "$display" "git ls-remote tag lookup for bridgecrewio/checkov-action failed"; return ;;
+  esac
   report_pin "$display" "$current" "$latest"
 }
 check_checkov_action
