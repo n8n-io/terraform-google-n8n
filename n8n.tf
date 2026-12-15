@@ -1334,14 +1334,18 @@ check "execution_data_s3_requires_n8n_2_27" {
 
 # Image pull Secrets attached with nothing that needs them: both the chart's
 # stock image and, with task runners on, its stock runner image are public and
-# need no credentials, so the secrets are attached and never used. The cost is
-# not zero: setting n8n_image_pull_secrets moves ownership of the
-# ServiceAccount from the chart to the module (see
-# local.n8n_manages_service_account).
+# need no credentials, so the secrets are attached and never used. A custom
+# runner image (n8n_task_runner_image_repository, task runners on) counts as a
+# consumer even when the app image is stock. The cost is not zero: setting
+# n8n_image_pull_secrets moves ownership of the ServiceAccount from the chart
+# to the module (see local.n8n_manages_service_account).
 check "image_pull_secrets_need_a_custom_image" {
   assert {
-    condition     = length(var.n8n_image_pull_secrets) > 0 ? var.n8n_image_repository != null : true
-    error_message = "n8n_image_pull_secrets is set but n8n_image_repository is null, so every image the pods pull comes from a public registry. Neither needs credentials, so the secrets are attached and never used. The cost is not zero: setting this input moves ownership of the ServiceAccount from the chart to the module. Clear it to hand the account back, or set n8n_image_repository to the private image these credentials are for."
+    condition = length(var.n8n_image_pull_secrets) > 0 ? (
+      var.n8n_image_repository != null ||
+      (var.n8n_task_runners_enabled && var.n8n_task_runner_image_repository != null)
+    ) : true
+    error_message = "n8n_image_pull_secrets is set but no image repository override is in effect: n8n_image_repository is null, and n8n_task_runner_image_repository is either null or ignored because n8n_task_runners_enabled is false. The application and any enabled task runners then pull from the chart's default repositories. With the upstream chart those are public (docker.n8n.io/n8nio/n8n and n8nio/runners) and need no credentials, so the secrets are not needed. The cost is not zero: setting this input stops the chart from creating the ServiceAccount and moves the pods to <n8n_kube_svc_account>-pull, which the module creates (or you create, with create_kubernetes_resources = false). Clear it to hand the account back to the chart, set n8n_image_repository to the private application image these credentials are for, or, if they are for a private runner image, set n8n_task_runner_image_repository with n8n_task_runners_enabled = true. Ignore this warning if a mirrored chart (n8n_chart_repository) defaults to private images."
   }
 }
 
