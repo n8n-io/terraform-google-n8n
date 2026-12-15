@@ -1485,10 +1485,14 @@ if kubectl get scaledobject n8n-worker -n "$NAMESPACE" &>/dev/null 2>&1; then
   fi
 
   if kubectl get triggerauthentication -n "$NAMESPACE" &>/dev/null 2>&1; then
-    if kubectl get triggerauthentication n8n-redis-auth -n "$NAMESPACE" &>/dev/null; then
+    # Only NotFound means "absent"; any other kubectl error (RBAC, API) is a
+    # real problem and must not read as the expected no-auth case.
+    if ta_err=$(kubectl get triggerauthentication n8n-redis-auth -n "$NAMESPACE" 2>&1 >/dev/null); then
       pass "TriggerAuthentication n8n-redis-auth present; the module creates it when Redis has a password source, an ACL username or the managed CA"
-    else
+    elif [[ "$ta_err" == *"NotFound"* ]]; then
       info "TriggerAuthentication n8n-redis-auth not found, expected only when Redis has no password source, ACL username or managed CA"
+    else
+      warn "Could not read TriggerAuthentication n8n-redis-auth: ${ta_err}"
     fi
   fi
 else
