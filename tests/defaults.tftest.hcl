@@ -1252,9 +1252,10 @@ run "worker_pools_reject_license_cert_name_with_cert_secret_ref" {
 }
 
 # N8N_CONCURRENCY_PRODUCTION_LIMIT is reserved only while
-# n8n_execution_concurrency_limit is not -1 (locals.tf's
-# n8n_managed_env_names). At the default (-1) the module emits nothing in
-# env.worker, so all three env passthroughs still accept the name.
+# n8n_execution_concurrency_limit is not -1 or n8n_worker_concurrency is set
+# (locals.tf's n8n_managed_env_names). At both defaults (-1 and null) the
+# module emits nothing in env.worker and no queueMode.workerConcurrency, so
+# all three env passthroughs still accept the name.
 run "extra_env_accepts_concurrency_limit_name_at_default" {
   command = plan
 
@@ -1278,7 +1279,7 @@ run "extra_env_accepts_concurrency_limit_name_at_default" {
 
   assert {
     condition     = !contains(local.n8n_managed_env_names, "N8N_CONCURRENCY_PRODUCTION_LIMIT")
-    error_message = "N8N_CONCURRENCY_PRODUCTION_LIMIT must not be reserved while n8n_execution_concurrency_limit is -1."
+    error_message = "N8N_CONCURRENCY_PRODUCTION_LIMIT must not be reserved while n8n_execution_concurrency_limit is -1 and n8n_worker_concurrency is null."
   }
 }
 
@@ -1313,6 +1314,113 @@ run "worker_pools_reject_concurrency_limit_name_with_limit_set" {
 
   variables {
     n8n_execution_concurrency_limit = 50
+    n8n_worker_pools = [
+      {
+        name = "heavy"
+        extra_env = [
+          { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+        ]
+      },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_pools]
+}
+
+run "worker_concurrency_defaults_to_null" {
+  command = plan
+
+  assert {
+    condition     = !contains(keys(local.n8n_helm_values.queueMode), "workerConcurrency")
+    error_message = "queueMode.workerConcurrency must be omitted while n8n_worker_concurrency is null."
+  }
+}
+
+run "worker_concurrency_rejects_execution_concurrency_limit" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency          = 25
+    n8n_execution_concurrency_limit = 50
+  }
+
+  expect_failures = [var.n8n_execution_concurrency_limit]
+}
+
+run "worker_concurrency_rejects_zero" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 0
+  }
+
+  expect_failures = [var.n8n_worker_concurrency]
+}
+
+run "worker_concurrency_rejects_fraction" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 2.5
+  }
+
+  expect_failures = [var.n8n_worker_concurrency]
+}
+
+run "worker_concurrency_accepts_one" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 1
+  }
+
+  assert {
+    condition     = local.n8n_helm_values.queueMode.workerConcurrency == 1
+    error_message = "n8n_worker_concurrency must render as queueMode.workerConcurrency."
+  }
+
+  assert {
+    condition     = !contains(keys(local.n8n_helm_values.env.worker), "N8N_CONCURRENCY_PRODUCTION_LIMIT")
+    error_message = "env.worker must not carry N8N_CONCURRENCY_PRODUCTION_LIMIT next to queueMode.workerConcurrency."
+  }
+}
+
+# N8N_CONCURRENCY_PRODUCTION_LIMIT next to queueMode.workerConcurrency fails
+# the chart render, so the name is reserved while n8n_worker_concurrency is
+# set even at the default limit of -1.
+run "worker_extra_env_rejects_concurrency_limit_name_with_worker_concurrency" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 25
+    n8n_worker_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_worker_extra_env]
+}
+
+# Same reservation through env.shared, which the chart's worker-concurrency
+# guard also reads.
+run "extra_env_rejects_concurrency_limit_name_with_worker_concurrency" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 25
+    n8n_extra_env = [
+      { name = "N8N_CONCURRENCY_PRODUCTION_LIMIT", value = "5" },
+    ]
+  }
+
+  expect_failures = [var.n8n_extra_env]
+}
+
+run "worker_pools_reject_concurrency_limit_name_with_worker_concurrency" {
+  command = plan
+
+  variables {
+    n8n_worker_concurrency = 25
     n8n_worker_pools = [
       {
         name = "heavy"

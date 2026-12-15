@@ -219,14 +219,29 @@ this project adheres to the stability contract in
   `executions.concurrency.productionLimit` (the key this module previously
   sent, which chart 2.0 rejects outright), so this is now a literal env var
   reaching workers alone, not main or webhook-processor pods. At `-1`,
-  n8n's own default of 10 concurrent executions per worker applies, down
-  from the `100` this module previously pinned. Set `100` to keep the old
-  ceiling. `N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in
+  worker concurrency comes from `n8n_worker_concurrency` when set, or
+  otherwise from n8n's own default of 10 concurrent executions per worker,
+  down from the `100` this module previously pinned. Set `100` to keep the
+  old ceiling. `N8N_CONCURRENCY_PRODUCTION_LIMIT` is now also reserved in
   `local.n8n_managed_env_names` whenever this is not `-1`:
   `n8n_extra_env`/`n8n_worker_extra_env`/a worker pool's `extra_env` reject
   that literal name then, since the module's own `env.worker` merge would
   otherwise silently override a caller entry instead of letting it conflict
   loudly. Ports terraform-aws-n8n#206.
+- **Breaking:** `n8n_worker_concurrency` now defaults to `null` (was
+  `10`) and is rendered as `queueMode.workerConcurrency` only when set. It
+  can no longer be combined with `n8n_execution_concurrency_limit`: a plan
+  that sets both (limit not `-1`) fails validation. Keep one: the limit
+  caps every worker, or `n8n_worker_concurrency` with the limit at `-1`
+  sets an explicit concurrency on the default worker Deployment (not worker
+  pools). While it is set, `N8N_CONCURRENCY_PRODUCTION_LIMIT` is reserved
+  in `n8n_extra_env`/`n8n_worker_extra_env`/a worker pool's `extra_env`.
+  The module-wide mutual exclusion matches terraform-aws-n8n. With a 0.2.0
+  configuration that sets `n8n_worker_concurrency` but not the limit, the
+  default worker Deployment now runs at that value instead of the old
+  default limit of `100`. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive)
+  for how to keep your 0.2.0 concurrency.
 - **Breaking:** the task runner auth token (`taskRunners.authToken`) now
   reaches the chart through a dedicated, always-created
   `kubernetes_secret_v1.n8n_task_runner_token` (key
@@ -354,19 +369,18 @@ this project adheres to the stability contract in
 
 ### Removed
 
-- **Breaking:** `n8n_worker_concurrency` is removed, along with
-  `n8n_worker_pools[*].concurrency`. Chart 2.0 fails the render if
-  `queueMode.workerConcurrency` is set together with
-  `executions.concurrency.productionLimit` in queue mode, which this module
-  always runs, and n8n applies `productionLimit` as each worker's
-  concurrency directly in that case, making a separate `--concurrency` flag
-  redundant as well as rejected. `n8n_execution_concurrency_limit` is now
-  the sole concurrency knob and is the effective per-worker concurrency. If
-  you previously set `n8n_worker_concurrency` to a value other than
-  `n8n_execution_concurrency_limit`, remove it and set
-  `n8n_execution_concurrency_limit` to the concurrency you actually want.
-  See
-  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-is-removed).
+- **Breaking:** `n8n_worker_pools[*].concurrency` is removed. Chart 2.0
+  fails the render if a worker's `--concurrency` flag is set together with
+  `N8N_CONCURRENCY_PRODUCTION_LIMIT` in queue mode, which this module always
+  runs, and n8n applies the production limit as each worker's concurrency
+  directly in that case. Pools no longer inherit `n8n_worker_concurrency`
+  either. The module sends `n8n_execution_concurrency_limit` only in
+  `env.worker`, which the only published pool chart build (a pre-2.0
+  preview) ignores, so pools run at n8n's own default of 10 unless a
+  pool's own `extra_env` sets `N8N_CONCURRENCY_PRODUCTION_LIMIT`.
+  terraform-aws-n8n still has a per-pool
+  concurrency field. See
+  [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#n8n_worker_concurrency-and-n8n_execution_concurrency_limit-are-mutually-exclusive).
 
 ### Fixed
 

@@ -222,10 +222,10 @@ assert_envfrom_ref() {
 # (locals.tf's "n8n Helm chart value fragments"), not the full Helm values
 # blob helm_release.n8n builds (which also carries resource-derived Secret
 # coordinates that only resolve during a real apply). queueMode.
-# workerConcurrency is deliberately absent: this module has no
-# n8n_worker_concurrency input (removed, see CHANGELOG), and relies solely on
-# N8N_CONCURRENCY_PRODUCTION_LIMIT in env.worker (see the worker-concurrency
-# conflict case below) to set a worker's concurrency.
+# workerConcurrency is deliberately absent, matching n8n_worker_concurrency's
+# null default, which omits it. tests/helm-render.tftest.hcl's
+# worker_concurrency run renders the module with it set, and the
+# worker-concurrency conflict case below covers the chart's own guard.
 cat >"$WORKDIR/fixture-values.yaml" <<'EOF'
 multiMain:
   enabled: true
