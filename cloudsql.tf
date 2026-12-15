@@ -57,14 +57,6 @@ data "google_sql_database_instance" "restore_source" {
 # literal blocks and failed as a dynamic block. Verified instead by
 # tests/postgres_ownership.tftest.hcl's always-on-flags assertions.
 #
-# CKV_GCP_79 (latest major version): postgres_version defaults to
-# POSTGRES_16, a fully supported (non-deprecated, extended support through
-# 2032) major version; this check hardcodes a single literal "latest"
-# version per engine (currently POSTGRES_18 only) that goes stale on every
-# new Cloud SQL major release. postgres_version remains caller-configurable
-# to any supported version, including the current literal this check
-# expects.
-#
 # CKV_GCP_6 (require SSL): ssl_mode (postgres_ssl_mode) defaults to
 # ALLOW_UNENCRYPTED_AND_ENCRYPTED (not ENCRYPTED_ONLY), matching n8n's own
 # default DB_POSTGRESDB_SSL_ENABLED=false client behavior over a private VPC
@@ -98,7 +90,6 @@ resource "google_sql_database_instance" "n8n" {
   # checkov:skip=CKV_GCP_108: dynamic-block scanner limitation, see file comment above.
   # checkov:skip=CKV_GCP_109: dynamic-block scanner limitation, see file comment above.
   # checkov:skip=CKV2_GCP_13: dynamic-block scanner limitation, see file comment above.
-  # checkov:skip=CKV_GCP_79: intentional, hardcoded-literal scanner limitation, see file comment above.
   # checkov:skip=CKV_GCP_6: intentional design choice, see file comment above.
   # checkov:skip=CKV_GCP_110: intentional, opt-in-scope design choice, see file comment above.
   # checkov:skip=CKV_GCP_111: intentional, opt-in-scope design choice, see file comment above.

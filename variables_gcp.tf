@@ -139,9 +139,9 @@ variable "psa_connection_abandon_on_destroy" {
 # ── Cloud SQL ─────────────────────────────────────────────────────────────────
 
 variable "postgres_version" {
-  description = "Cloud SQL Postgres version."
+  description = "Cloud SQL Postgres version. Defaults to POSTGRES_18; n8n 3.x supports PostgreSQL 17 and newer and gives 16 compatibility support only. Changing it on an existing instance runs Cloud SQL's in-place major version upgrade (downtime; no in-place downgrade). An instance created on the earlier POSTGRES_16 default is upgraded on the next apply unless this is pinned to POSTGRES_16; see docs/upgrading-n8n.md."
   type        = string
-  default     = "POSTGRES_16"
+  default     = "POSTGRES_18"
 }
 
 variable "postgres_edition" {

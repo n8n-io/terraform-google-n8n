@@ -49,7 +49,7 @@ identical.
 
 | Setting | Default | Tier to bump |
 | --- | --- | --- |
-| `postgres_version` | `POSTGRES_16` | Verification-required (major): this module deliberately stays on `POSTGRES_16`; a major bump needs its own compatibility assessment, not a version-currency pass (see `parity-matrix.md` in the 0.4.0 and 0.5.0 parity changes for why `POSTGRES_18` was excluded both times) |
+| `postgres_version` | `POSTGRES_18` | Verification-required (major): raising it on an existing instance runs Cloud SQL's in-place major version upgrade, with downtime; Cloud SQL has no in-place downgrade. Changing the default changes existing deployments that do not set it, so treat it as a breaking change. See [`docs/upgrading-n8n.md`](./upgrading-n8n.md#moving-to-the-postgresql-18-default). |
 
 ## GKE version (`variables_gcp.tf`)
 
