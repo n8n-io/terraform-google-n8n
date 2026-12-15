@@ -548,9 +548,10 @@ locals {
         pause              = var.n8n_worker_keda_pause
         pausedReplicaCount = var.n8n_worker_keda_paused_replica_count
         # authenticationRef is attached when a Redis password is present
-        # (managed AUTH or external direct/Secret-reference password) or when
-        # module-managed Memorystore TLS needs its private CA trusted. An empty
-        # ref name is not valid, so the key is omitted when neither applies.
+        # (managed AUTH or external direct/Secret-reference password), when an
+        # external redis_username is set, or when module-managed Memorystore
+        # TLS needs its private CA trusted (local.manage_redis_trigger_auth).
+        # An empty ref name is not valid, so the key is omitted otherwise.
         triggers = [
           for queue in [
             local.effective_redis_queue_keys.waiting,

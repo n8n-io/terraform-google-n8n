@@ -514,11 +514,17 @@ locals {
   # reference used as-is. manage_redis_tls_ca identifies the module-managed
   # Memorystore TLS path whose Google CA must be trusted explicitly by n8n and
   # KEDA. manage_redis_trigger_auth/manage_redis_username_secret decide whether
-  # KEDA gets a TriggerAuthentication and username Secret.
+  # KEDA gets a TriggerAuthentication and username Secret. Any of a password,
+  # a username or the managed CA gets the TriggerAuthentication, so KEDA
+  # receives every credential n8n uses. With a username and no password
+  # (a `nopass` ACL user) KEDA 2.21's go-redis client still sends no AUTH, so
+  # the scaler needs Redis to allow unauthenticated queue reads; only a
+  # password makes it AUTH as the username. An empty external redis_username
+  # counts as unset.
   effective_redis_host        = var.create_redis_instance ? google_redis_instance.n8n[0].host : var.redis_host
   effective_redis_port        = var.create_redis_instance ? google_redis_instance.n8n[0].port : var.redis_port
   effective_redis_tls_enabled = var.create_redis_instance ? var.redis_transit_encryption_enabled : var.redis_tls_enabled
-  effective_redis_username    = var.create_redis_instance ? null : var.redis_username
+  effective_redis_username    = var.create_redis_instance || var.redis_username == "" ? null : var.redis_username
 
   manage_redis_secret = !var.create_redis_instance && var.redis_password != null
 
@@ -538,8 +544,8 @@ locals {
   )
 
   manage_redis_tls_ca          = var.create_redis_instance && var.redis_transit_encryption_enabled
-  manage_redis_trigger_auth    = local.effective_redis_password_secret_name != null || local.manage_redis_tls_ca
   manage_redis_username_secret = local.effective_redis_username != null
+  manage_redis_trigger_auth    = local.effective_redis_password_secret_name != null || local.manage_redis_username_secret || local.manage_redis_tls_ca
   effective_redis_key_prefix   = coalesce(var.redis_key_prefix, "bull")
 
   # Bull queue key names KEDA (n8n.tf) and the opt-in Redis exporter
