@@ -683,14 +683,28 @@ What the next apply does depends on who owns the database:
    us-east4, 16 to 18), the apply took 26 minutes: Cloud SQL first took a
    backup while the instance stayed up, then n8n lost the database for
    about 16 minutes. The n8n pods reconnected afterwards without a restart.
-   Expect longer with more data.
+   Expect longer with more data. The google provider waits up to 90
+   minutes for the upgrade (its default update timeout; this module sets no
+   `timeouts` block). If Terraform times out, check
+   `gcloud sql operations list --instance=<instance-name>`. If the upgrade
+   is still running, wait for it to finish. Check the result and the
+   instance's version, then run `terraform plan` before you apply again.
 4. After the apply, confirm `terraform plan` shows no changes and that n8n
    pods start without the Postgres warning.
 
 Pinning 16 only prevents the upgrade. It is not a rollback: after a
 successful upgrade, setting the version back to `POSTGRES_16` does not
 downgrade the instance. To go back, restore the pre-upgrade backup to a new
-instance.
+instance that runs `POSTGRES_16`, following Google's
+[restore to the previous major version](https://docs.cloud.google.com/sql/docs/postgres/upgrade-major-db-version-inplace#restore-instance)
+procedure. This module cannot do that restore for you:
+`postgres_restore_source_instance_name` and
+`postgres_clone_source_instance_name` require the source instance's current
+version to match `postgres_version`, and after the upgrade the source
+runs 18. Do the restore outside this module, and decide how n8n will reach
+the recovery instance before you upgrade. The recovery instance does not contain
+writes made after the backup. Keep the n8n encryption key that was in use
+when the backup was taken, or n8n cannot decrypt the restored credentials.
 
 ## Google provider floor raised to ~> 8.0
 

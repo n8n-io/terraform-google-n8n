@@ -170,7 +170,6 @@ this project adheres to the stability contract in
   instance now needs `postgres_version = "POSTGRES_16"` too, or the plan
   fails on the existing version-match precondition. See
   [`docs/upgrading-n8n.md`](./docs/upgrading-n8n.md#moving-to-the-postgresql-18-default).
-
 - `kubernetes_namespace.n8n`'s delete timeout is now 10 minutes (was 2).
   GKE removes load-balancer backend objects while the namespace terminates,
   which can take longer than 2 minutes. `terraform destroy` uses the
