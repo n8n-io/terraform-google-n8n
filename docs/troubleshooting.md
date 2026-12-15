@@ -618,7 +618,7 @@ Postgres 16 is outside the supported range and receives compatibility support on
 
 **Cause**
 
-n8n 3.x (the default since chart `2.0.0`) supports PostgreSQL 17 and newer. The database still runs PostgreSQL 16, either because the deployment was created on this module's earlier `POSTGRES_16` default and pins it, or because an external database (`create_postgres_instance = false`) runs 16. n8n keeps working; the warning is advisory.
+n8n 3.x (the default since chart `2.0.0`) supports PostgreSQL 17 and newer. The database still runs PostgreSQL 16, either because the deployment explicitly pins `postgres_version = "POSTGRES_16"`, or because an external database (`create_postgres_instance = false`) runs 16. n8n keeps working; the warning is advisory. n8n checks the version only at startup, so after an upgrade to 17 or newer, the line stays in the logs of pods that started before the upgrade until they restart.
 
 **Fix**
 
