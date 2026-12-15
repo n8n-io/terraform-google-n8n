@@ -75,10 +75,14 @@ workflow_action_refs() {
 # ls-remote fails, even if it printed some tags first (a partial list could
 # miss the newest tag and read as OK), and 1 when no tag has that shape.
 # GIT_TERMINAL_PROMPT=0 stops a local run from waiting on a credential
-# prompt.
+# prompt. http.lowSpeedLimit/lowSpeedTime abort a transfer that stalls (less
+# than 1 byte/s for 30 s), so a hung connection fails instead of blocking
+# the report; a connection that never opens is bounded by the OS connect
+# timeout.
 git_latest_v_tag() {
   local tags
-  tags="$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "$1" 2>/dev/null)" || return 2
+  tags="$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 \
+    ls-remote --tags --refs "$1" 2>/dev/null)" || return 2
   printf '%s\n' "$tags" | sed 's#.*refs/tags/##' | latest_v_tag 2>/dev/null || return 1
 }
 

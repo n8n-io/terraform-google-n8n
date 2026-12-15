@@ -160,10 +160,12 @@ check "action ref: the real terraform-tests.yml has exactly one checkov-action r
 rm -rf "$WF_DIR"
 
 # ── git_latest_v_tag, against a stub git ────────────────────────────────────
-# The stub prints STUB_REFS as `git ls-remote --tags --refs` does and exits
-# STUB_GIT_RC. A failed ls-remote must exit 2 even when it printed a
-# plausible tag first, because a partial list could miss the newest tag.
-git() { printf '%s' "${STUB_REFS:-}"; return "${STUB_GIT_RC:-0}"; }
+# The stub records its arguments, prints STUB_REFS as `git ls-remote --tags
+# --refs` does and exits STUB_GIT_RC. A failed ls-remote must exit 2 even
+# when it printed a plausible tag first, because a partial list could miss
+# the newest tag.
+GIT_ARGV="$(mktemp)"
+git() { printf '%s\n' "$@" >"$GIT_ARGV"; printf '%s' "${STUB_REFS:-}"; return "${STUB_GIT_RC:-0}"; }
 # assert_git_tag <case-name> <expected-rc> <expected-output>
 assert_git_tag() {
   local actual rc=0
@@ -172,9 +174,12 @@ assert_git_tag() {
 }
 REFS=$'aaa\trefs/tags/v12\nbbb\trefs/tags/v12.3150.0\nccc\trefs/tags/v12.3126.0\n'
 STUB_REFS="$REFS" assert_git_tag "git_latest_v_tag: highest vX.Y.Z tag" 0 "v12.3150.0"
+check "git_latest_v_tag: a stalled transfer is aborted (low-speed limit set)" \
+  'grep -qx "http.lowSpeedLimit=1" "$GIT_ARGV" && grep -qx "http.lowSpeedTime=30" "$GIT_ARGV"'
 STUB_REFS="$REFS" STUB_GIT_RC=128 assert_git_tag "git_latest_v_tag: failed ls-remote exits 2 despite partial output" 2 ""
 STUB_REFS=$'aaa\trefs/tags/v12\n' assert_git_tag "git_latest_v_tag: no vX.Y.Z tag exits 1" 1 ""
 unset -f git
+rm -f "$GIT_ARGV"
 
 # ── api_get / github_latest_release, against a stub curl ───────────────────
 # The stub records its arguments (one per line) and stdin, writes STUB_BODY
