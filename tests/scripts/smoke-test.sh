@@ -1485,11 +1485,10 @@ if kubectl get scaledobject n8n-worker -n "$NAMESPACE" &>/dev/null 2>&1; then
   fi
 
   if kubectl get triggerauthentication -n "$NAMESPACE" &>/dev/null 2>&1; then
-    ta_count=$(kubectl get triggerauthentication -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l | tr -d ' ')
-    if [[ "$ta_count" -gt 0 ]]; then
-      pass "TriggerAuthentication present ($ta_count); the module creates n8n-redis-auth when Redis has a password source, an ACL username or the managed CA"
+    if kubectl get triggerauthentication n8n-redis-auth -n "$NAMESPACE" &>/dev/null; then
+      pass "TriggerAuthentication n8n-redis-auth present; the module creates it when Redis has a password source, an ACL username or the managed CA"
     else
-      info "No TriggerAuthentication found, expected only when Redis has no password source, ACL username or managed CA"
+      info "TriggerAuthentication n8n-redis-auth not found, expected only when Redis has no password source, ACL username or managed CA"
     fi
   fi
 else

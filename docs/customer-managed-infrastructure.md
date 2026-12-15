@@ -152,7 +152,8 @@ consume the same effective host/port/TLS/username/password-secret
 coordinates regardless of ownership (`locals.tf`). With
 `n8n_worker_keda_enabled = true`, KEDA's `TriggerAuthentication` is created
 when any password source or `redis_username` is present, not only for
-managed AUTH, so KEDA receives the same credentials as n8n. KEDA 2.21 (the
+managed AUTH, so KEDA receives the same username and password Secret
+references as n8n. KEDA 2.21 (the
 `keda_chart_version` default) sends no Redis `AUTH` for a username without a
 password. With `redis_username` alone, n8n authenticates as that user but
 KEDA's scaler does not authenticate, so scaling works only if Redis lets an
