@@ -404,6 +404,12 @@ this project adheres to the stability contract in
   is no longer null on that path: create the `n8n-redis-username-secret`
   Secret (key `username`), then apply the manifest. No state migration
   required.
+- External Redis with `redis_username = ""` is now treated as unset, like
+  `null`. Before, it created an empty username Secret, and with the entry
+  above it would also have created a `TriggerAuthentication` for it. On
+  upgrade, Terraform deletes that empty `n8n-redis-username-secret` and the
+  `redis_username` output changes from `""` to `null`. No state migration
+  required.
 - `tests/scripts/smoke-test.sh` now loads the `.env` in the Terraform
   directory (`TERRAFORM_DIR`, or the directory you run it from) before the
   one next to the script (it loads only the first it finds). A `tests/scripts/.env` left over from another deployment no longer

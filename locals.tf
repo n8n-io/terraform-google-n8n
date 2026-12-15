@@ -519,11 +519,12 @@ locals {
   # receives every credential n8n uses. With a username and no password
   # (a `nopass` ACL user) KEDA 2.21's go-redis client still sends no AUTH, so
   # the scaler needs Redis to allow unauthenticated queue reads; only a
-  # password makes it AUTH as the username.
+  # password makes it AUTH as the username. An empty external redis_username
+  # counts as unset.
   effective_redis_host        = var.create_redis_instance ? google_redis_instance.n8n[0].host : var.redis_host
   effective_redis_port        = var.create_redis_instance ? google_redis_instance.n8n[0].port : var.redis_port
   effective_redis_tls_enabled = var.create_redis_instance ? var.redis_transit_encryption_enabled : var.redis_tls_enabled
-  effective_redis_username    = var.create_redis_instance ? null : var.redis_username
+  effective_redis_username    = var.create_redis_instance || var.redis_username == "" ? null : var.redis_username
 
   manage_redis_secret = !var.create_redis_instance && var.redis_password != null
 

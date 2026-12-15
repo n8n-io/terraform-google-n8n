@@ -349,6 +349,27 @@ run "external_redis_username_only_creates_trigger_authentication" {
   }
 }
 
+run "external_redis_empty_username_counts_as_unset" {
+  command = plan
+
+  variables {
+    create_redis_instance = false
+    redis_host            = "10.9.8.8"
+    redis_username        = ""
+    redis_tls_enabled     = false
+  }
+
+  assert {
+    condition     = local.effective_redis_username == null && output.redis_username == null
+    error_message = "An empty redis_username must resolve to null, like an unset one."
+  }
+
+  assert {
+    condition     = length(kubernetes_secret.n8n_redis_username) == 0 && length(kubectl_manifest.redis_trigger_auth) == 0
+    error_message = "An empty redis_username must create neither the username Secret nor the TriggerAuthentication."
+  }
+}
+
 # ── External Redis with an existing Secret reference creates no Secret ──────
 
 run "external_redis_secret_reference_creates_no_managed_secret" {
